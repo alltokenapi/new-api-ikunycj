@@ -44,6 +44,9 @@ export function getSortLabels(t: TFunction): Record<SortOption, string> {
 /** Filter values */
 export const FILTER_ALL = 'all'
 
+/** Synthetic vendor filter value for models without a vendor */
+export const UNASSIGNED_VENDOR = '__unassigned__'
+
 /** Quota type options */
 export const QUOTA_TYPES = {
   ALL: 'all',

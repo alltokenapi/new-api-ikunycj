@@ -270,3 +270,39 @@ export function formatRequestPrice(
     abbreviate: false,
   })
 }
+
+/**
+ * Format the base (group ratio = 1) official reference price for token-based models.
+ */
+export function formatOfficialPrice(
+  model: PricingModel,
+  type: PriceType,
+  tokenUnit: TokenUnit
+): string {
+  if (model.quota_type === QUOTA_TYPE_VALUES.REQUEST) {
+    return '-'
+  }
+
+  const priceInUSD =
+    calculateTokenPrice(model, type, 1) / TOKEN_UNIT_DIVISORS[tokenUnit]
+  return formatCurrencyFromUSD(priceInUSD, {
+    digitsLarge: 4,
+    digitsSmall: 6,
+    abbreviate: false,
+  })
+}
+
+/**
+ * Format the base (group ratio = 1) official reference price for per-request models.
+ */
+export function formatOfficialRequestPrice(model: PricingModel): string {
+  if (model.quota_type !== QUOTA_TYPE_VALUES.REQUEST) {
+    return '-'
+  }
+
+  return formatCurrencyFromUSD(model.model_price || 0, {
+    digitsLarge: 4,
+    digitsSmall: 4,
+    abbreviate: false,
+  })
+}

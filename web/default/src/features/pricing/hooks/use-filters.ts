@@ -100,28 +100,43 @@ export function useFilters(models: PricingModel[]) {
     [updateFilters]
   )
   const setVendorFilter = useCallback(
-    (v: string) => updateFilters({ vendor: v === FILTER_ALL ? undefined : v }),
-    [updateFilters]
+    (v: string) =>
+      updateFilters({
+        vendor: v === FILTER_ALL || v === vendorFilter ? undefined : v,
+      }),
+    [updateFilters, vendorFilter]
   )
   const setGroupFilter = useCallback(
-    (v: string) => updateFilters({ group: v === FILTER_ALL ? undefined : v }),
-    [updateFilters]
+    (v: string) =>
+      updateFilters({
+        group: v === FILTER_ALL || v === groupFilter ? undefined : v,
+      }),
+    [updateFilters, groupFilter]
   )
   const setQuotaTypeFilter = useCallback(
     (v: string) =>
-      updateFilters({ quotaType: v === QUOTA_TYPES.ALL ? undefined : v }),
-    [updateFilters]
+      updateFilters({
+        quotaType:
+          v === QUOTA_TYPES.ALL || v === quotaTypeFilter ? undefined : v,
+      }),
+    [updateFilters, quotaTypeFilter]
   )
   const setEndpointTypeFilter = useCallback(
     (v: string) =>
       updateFilters({
-        endpointType: v === ENDPOINT_TYPES.ALL ? undefined : v,
+        endpointType:
+          v === ENDPOINT_TYPES.ALL || v === endpointTypeFilter
+            ? undefined
+            : v,
       }),
-    [updateFilters]
+    [updateFilters, endpointTypeFilter]
   )
   const setTagFilter = useCallback(
-    (v: string) => updateFilters({ tag: v === FILTER_ALL ? undefined : v }),
-    [updateFilters]
+    (v: string) =>
+      updateFilters({
+        tag: v === FILTER_ALL || v === tagFilter ? undefined : v,
+      }),
+    [updateFilters, tagFilter]
   )
   const setTokenUnit = useCallback(
     (v: TokenUnit) =>

@@ -22,6 +22,7 @@ import {
   QUOTA_TYPES,
   QUOTA_TYPE_VALUES,
   ENDPOINT_TYPES,
+  UNASSIGNED_VENDOR,
 } from '../constants'
 import type { PricingModel } from '../types'
 
@@ -56,6 +57,7 @@ export function filterByVendor(
   vendor: string
 ): PricingModel[] {
   if (vendor === FILTER_ALL) return models
+  if (vendor === UNASSIGNED_VENDOR) return models.filter((m) => !m.vendor_name)
   return models.filter((m) => m.vendor_name === vendor)
 }
 

@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ChevronDown, RotateCcw } from 'lucide-react'
+import { ChevronDown, Play, RotateCcw, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -34,6 +34,7 @@ import {
   ENDPOINT_TYPES,
   FILTER_ALL,
   QUOTA_TYPES,
+  UNASSIGNED_VENDOR,
   getEndpointTypeLabels,
   getQuotaTypeLabels,
 } from '../constants'
@@ -48,31 +49,31 @@ type FilterOption = {
   icon?: ReactNode
 }
 
+type FilterValue = string | string[]
+
 type FilterSectionProps = {
   title: string
-  value: string
+  value: FilterValue
   options: FilterOption[]
   onChange: (value: string) => void
 }
 
 export interface PricingSidebarProps {
-  quotaTypeFilter: string
-  endpointTypeFilter: string
-  vendorFilter: string
-  groupFilter: string
-  tagFilter: string
+  quotaTypeFilter: FilterValue
+  endpointTypeFilter: FilterValue
+  vendorFilter: FilterValue
+  tagFilter: FilterValue
   onQuotaTypeChange: (value: string) => void
   onEndpointTypeChange: (value: string) => void
   onVendorChange: (value: string) => void
-  onGroupChange: (value: string) => void
   onTagChange: (value: string) => void
   vendors: PricingVendor[]
-  groups: string[]
-  groupRatios?: Record<string, number>
   tags: string[]
   models: PricingModel[]
   hasActiveFilters: boolean
   onClearFilters: () => void
+  onApply?: () => void
+  applyDisabled?: boolean
   className?: string
 }
 
@@ -83,12 +84,22 @@ function countBy(
   return models.reduce((count, model) => count + (predicate(model) ? 1 : 0), 0)
 }
 
-function formatGroupRatio(ratio: number | undefined): string | undefined {
-  if (ratio == null) return undefined
-  const formatted = Number.isInteger(ratio)
-    ? ratio.toString()
-    : ratio.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')
-  return `x${formatted}`
+function isFilterOptionActive(
+  value: FilterValue,
+  optionValue: string,
+  allValue: string
+): boolean {
+  if (Array.isArray(value)) {
+    return optionValue === allValue
+      ? value.length === 0
+      : value.includes(optionValue)
+  }
+  return value === optionValue
+}
+
+function toSelectedValues(value: FilterValue, allValue: string): string[] {
+  if (Array.isArray(value)) return value
+  return value === allValue ? [] : [value]
 }
 
 function FilterChip(props: {
@@ -142,14 +153,17 @@ function FilterSection(props: FilterSectionProps) {
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className='flex flex-wrap gap-1.5'>
-          {props.options.map((option) => (
-            <FilterChip
-              key={option.value}
-              option={option}
-              active={props.value === option.value}
-              onClick={() => props.onChange(option.value)}
-            />
-          ))}
+          {props.options.map((option) => {
+            const allValue = props.options[0]?.value ?? FILTER_ALL
+            return (
+              <FilterChip
+                key={option.value}
+                option={option}
+                active={isFilterOptionActive(props.value, option.value, allValue)}
+                onClick={() => props.onChange(option.value)}
+              />
+            )
+          })}
         </div>
       </CollapsibleContent>
     </Collapsible>
@@ -161,6 +175,7 @@ export function PricingSidebar(props: PricingSidebarProps) {
   const quotaTypeLabels = getQuotaTypeLabels(t)
   const endpointTypeLabels = getEndpointTypeLabels(t)
 
+  const unassignedCount = countBy(props.models, (model) => !model.vendor_name)
   const vendorOptions: FilterOption[] = [
     {
       value: FILTER_ALL,
@@ -178,18 +193,15 @@ export function PricingSidebar(props: PricingSidebarProps) {
         icon: vendor.icon ? getLobeIcon(vendor.icon, 14) : undefined,
       }))
       .filter((vendor) => vendor.count > 0),
-  ]
-
-  const groupOptions: FilterOption[] = [
-    {
-      value: FILTER_ALL,
-      label: t('All Groups'),
-    },
-    ...props.groups.map((group) => ({
-      value: group,
-      label: group,
-      suffix: formatGroupRatio(props.groupRatios?.[group]),
-    })),
+    ...(unassignedCount > 0
+      ? [
+          {
+            value: UNASSIGNED_VENDOR,
+            label: t('Unassigned'),
+            count: unassignedCount,
+          },
+        ]
+      : []),
   ]
 
   const quotaOptions: FilterOption[] = [
@@ -227,23 +239,79 @@ export function PricingSidebar(props: PricingSidebarProps) {
     })),
   ]
 
+  const endpointCounts = new Map<string, number>()
+  for (const model of props.models) {
+    for (const endpointType of model.supported_endpoint_types ?? []) {
+      endpointCounts.set(
+        endpointType,
+        (endpointCounts.get(endpointType) ?? 0) + 1
+      )
+    }
+  }
+  const knownEndpointTypes: string[] = Object.values(ENDPOINT_TYPES).filter(
+    (value) => value !== ENDPOINT_TYPES.ALL
+  )
+  const orderedEndpointTypes = [
+    ...knownEndpointTypes.filter((type) => endpointCounts.has(type)),
+    ...[...endpointCounts.keys()].filter(
+      (type) => !knownEndpointTypes.includes(type)
+    ),
+  ]
   const endpointOptions: FilterOption[] = [
     {
       value: ENDPOINT_TYPES.ALL,
       label: endpointTypeLabels[ENDPOINT_TYPES.ALL],
       count: props.models.length,
     },
-    ...Object.entries(endpointTypeLabels)
-      .filter(([value]) => value !== ENDPOINT_TYPES.ALL)
-      .map(([value, label]) => ({
-        value,
-        label,
-        count: countBy(
-          props.models,
-          (model) => model.supported_endpoint_types?.includes(value) ?? false
-        ),
-      })),
+    ...orderedEndpointTypes.map((type) => ({
+      value: type,
+      label:
+        (endpointTypeLabels as Record<string, string>)[type] ?? type,
+      count: endpointCounts.get(type),
+    })),
   ]
+
+  const activeFilters: { key: string; label: string; onRemove: () => void }[] =
+    []
+  for (const vendor of toSelectedValues(props.vendorFilter, FILTER_ALL)) {
+    activeFilters.push({
+      key: `vendor-${vendor}`,
+      label: `${t('Vendor')}: ${
+        vendor === UNASSIGNED_VENDOR ? t('Unassigned') : vendor
+      }`,
+      onRemove: () => props.onVendorChange(vendor),
+    })
+  }
+  for (const tag of toSelectedValues(props.tagFilter, FILTER_ALL)) {
+    activeFilters.push({
+      key: `tag-${tag}`,
+      label: `${t('Tag')}: ${tag}`,
+      onRemove: () => props.onTagChange(tag),
+    })
+  }
+  for (const quotaType of toSelectedValues(
+    props.quotaTypeFilter,
+    QUOTA_TYPES.ALL
+  )) {
+    activeFilters.push({
+      key: `quotaType-${quotaType}`,
+      label:
+        (quotaTypeLabels as Record<string, string>)[quotaType] ?? quotaType,
+      onRemove: () => props.onQuotaTypeChange(quotaType),
+    })
+  }
+  for (const endpointType of toSelectedValues(
+    props.endpointTypeFilter,
+    ENDPOINT_TYPES.ALL
+  )) {
+    activeFilters.push({
+      key: `endpointType-${endpointType}`,
+      label:
+        (endpointTypeLabels as Record<string, string>)[endpointType] ??
+        endpointType,
+      onRemove: () => props.onEndpointTypeChange(endpointType),
+    })
+  }
 
   return (
     <aside className={cn('rounded-xl border p-3', props.className)}>
@@ -254,32 +322,54 @@ export function PricingSidebar(props: PricingSidebarProps) {
             {t('Refine models by provider, group, type, and tags.')}
           </p>
         </div>
-        <Button
-          type='button'
-          variant='ghost'
-          size='sm'
-          onClick={props.onClearFilters}
-          disabled={!props.hasActiveFilters}
-          className='h-7 gap-1.5 px-2 text-xs'
-        >
-          <RotateCcw className='size-3.5' />
-          {t('Reset')}
-        </Button>
+        <div className='flex shrink-0 items-center gap-1'>
+          {props.onApply && (
+            <Button
+              type='button'
+              size='sm'
+              onClick={props.onApply}
+              disabled={props.applyDisabled}
+              className='h-7 gap-1.5 px-2 text-xs'
+            >
+              <Play className='size-3.5' />
+              {t('Apply Filters')}
+            </Button>
+          )}
+          <Button
+            type='button'
+            variant='ghost'
+            size='sm'
+            onClick={props.onClearFilters}
+            disabled={!props.hasActiveFilters}
+            className='h-7 gap-1.5 px-2 text-xs'
+          >
+            <RotateCcw className='size-3.5' />
+            {t('Reset')}
+          </Button>
+        </div>
       </div>
 
       {props.hasActiveFilters && (
-        <Badge variant='secondary' className='mb-3'>
-          {t('Filters active')}
-        </Badge>
+        <div className='mb-3 space-y-1.5'>
+          <Badge variant='secondary'>{t('Filters active')}</Badge>
+          <div className='flex flex-wrap gap-1.5'>
+            {activeFilters.map((filter) => (
+              <button
+                key={filter.key}
+                type='button'
+                onClick={filter.onRemove}
+                className='border-foreground/30 bg-foreground/5 text-foreground inline-flex max-w-full items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium'
+                title={filter.label}
+              >
+                <span className='truncate'>{filter.label}</span>
+                <X className='size-3 shrink-0' />
+              </button>
+            ))}
+          </div>
+        </div>
       )}
 
       <div className='space-y-1'>
-        <FilterSection
-          title={t('Groups')}
-          value={props.groupFilter}
-          options={groupOptions}
-          onChange={props.onGroupChange}
-        />
         <FilterSection
           title={t('All Vendors')}
           value={props.vendorFilter}
