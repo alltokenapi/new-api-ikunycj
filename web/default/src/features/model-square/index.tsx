@@ -44,7 +44,7 @@ import {
   useModelDiscounts,
 } from './lib/featured-store'
 import { getModelCategory, type ModelCategory } from './lib/model-category'
-import { getSeedanceVariant } from './lib/seedance-variant'
+import { getSeedanceDisplayName } from './lib/seedance-model'
 import { useModelSquareFilters } from './lib/use-model-square-filters'
 
 const TOKEN_UNIT: TokenUnit = 'M'
@@ -80,28 +80,44 @@ export function ModelSquare() {
 
   const isSuperAdmin = auth.user?.role === ROLE.SUPER_ADMIN
 
-  const models = useMemo(
-    () =>
-      pricingModels.filter(
-        ({ model_name }) =>
-          !model_name.startsWith('bytedance/seedance-') &&
-          !model_name.startsWith('byteplus/seedance-')
-      ),
-    [pricingModels]
-  )
+  const models = useMemo(() => {
+    const catalog = new Map<string, PricingModel>()
+    for (const model of pricingModels) {
+      const name = model.model_name
+      if (name.startsWith('bytedance/seedance-') || name.startsWith('byteplus/seedance-')) {
+        continue
+      }
+      const displayName = getSeedanceDisplayName(name)
+      const key = displayName ?? name
+      const current = catalog.get(key)
+      if (current && current.model_name.localeCompare(name) <= 0) continue
+      catalog.set(
+        key,
+        displayName
+          ? {
+              ...model,
+              display_name: displayName,
+              vendor_name: undefined,
+              vendor_icon: undefined,
+              vendor_description: undefined,
+            }
+          : model
+      )
+    }
+    return [...catalog.values()]
+  }, [pricingModels])
   const filters = useModelSquareFilters(models)
 
   const featuredModels = useMemo<PricingModel[]>(() => {
-    if (featuredNames.length === 0) {
-      return models.slice(0, 3)
-    }
-    const modelMap = new Map(models.map((model) => [model.model_name, model]))
-    const result: PricingModel[] = []
+    const modelMap = new Map(
+      models.map((model) => [model.display_name ?? model.model_name, model])
+    )
+    const result = new Set<PricingModel>()
     for (const name of featuredNames) {
-      const model = modelMap.get(name)
-      if (model) result.push(model)
+      const model = modelMap.get(getSeedanceDisplayName(name) ?? name)
+      if (model) result.add(model)
     }
-    return result
+    return result.size > 0 ? [...result] : models.slice(0, 3)
   }, [featuredNames, models])
 
   const featuredNameSet = useMemo(
@@ -216,7 +232,6 @@ export function ModelSquare() {
                     priceRate={priceRate}
                     usdExchangeRate={usdExchangeRate}
                     discountLabel={discounts[model.model_name]}
-                    variantLabel={getSeedanceVariant(model.model_name)}
                     onClick={() => setSelectedModelName(model.model_name)}
                   />
                 ))}
@@ -243,7 +258,6 @@ export function ModelSquare() {
                         key={model.model_name}
                         model={model}
                         discountLabel={discounts[model.model_name]}
-                        variantLabel={getSeedanceVariant(model.model_name)}
                         onClick={() => setSelectedModelName(model.model_name)}
                       />
                     ))}
@@ -311,7 +325,6 @@ export function ModelSquare() {
                     usdExchangeRate={usdExchangeRate}
                     showOfficialPrice
                     discountLabel={discounts[model.model_name]}
-                    variantLabel={getSeedanceVariant(model.model_name)}
                     onClick={() => setSelectedModelName(model.model_name)}
                   />
                 ))}

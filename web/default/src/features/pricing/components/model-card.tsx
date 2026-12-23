@@ -45,7 +45,6 @@ export interface ModelCardProps {
   selectedGroup?: string
   perf?: ModelPerfBadgeData
   discountLabel?: string
-  variantLabel?: string
   showOfficialPrice?: boolean
 }
 
@@ -107,13 +106,8 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
           </div>
           <div className='min-w-0'>
             <h3 className='text-foreground truncate font-mono text-[15px] leading-tight font-bold'>
-              {props.model.model_name}
+              {props.model.display_name ?? props.model.model_name}
             </h3>
-            {props.variantLabel && (
-              <p className='text-muted-foreground mt-1 text-xs'>
-                {props.variantLabel}
-              </p>
-            )}
           </div>
         </div>
 
