@@ -7,6 +7,4 @@ export function getSeedanceVariant(modelName: string): string | undefined {
     return 'BytePlus'
   }
   if (modelName.startsWith('doubao-seedance-')) return 'Volcengine'
-  if (modelName.startsWith('byteplus/seedance-')) return 'BytePlus · Modelink'
-  if (modelName.startsWith('bytedance/seedance-')) return 'Volcengine · Modelink'
 }

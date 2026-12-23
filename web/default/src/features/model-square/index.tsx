@@ -59,7 +59,7 @@ export function ModelSquare() {
   const { t } = useTranslation()
   const auth = useAuthStore((state) => state.auth)
   const {
-    models,
+    models: pricingModels,
     vendors,
     groupRatio,
     usableGroup,
@@ -80,6 +80,15 @@ export function ModelSquare() {
 
   const isSuperAdmin = auth.user?.role === ROLE.SUPER_ADMIN
 
+  const models = useMemo(
+    () =>
+      pricingModels.filter(
+        ({ model_name }) =>
+          !model_name.startsWith('bytedance/seedance-') &&
+          !model_name.startsWith('byteplus/seedance-')
+      ),
+    [pricingModels]
+  )
   const filters = useModelSquareFilters(models)
 
   const featuredModels = useMemo<PricingModel[]>(() => {
