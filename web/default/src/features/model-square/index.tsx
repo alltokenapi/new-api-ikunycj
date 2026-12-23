@@ -251,7 +251,7 @@ export function ModelSquare() {
         )}
 
         {!isLoading && tab === 'all' && (
-          <div className='grid gap-4 xl:grid-cols-[330px_minmax(0,1fr)]'>
+          <div className='grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[330px_minmax(0,1fr)]'>
             <PricingSidebar
               quotaTypeFilter={filters.quotaTypeFilter}
               endpointTypeFilter={filters.endpointTypeFilter}
@@ -270,7 +270,7 @@ export function ModelSquare() {
               onClearFilters={filters.clearFilters}
               onApply={filters.applyFilters}
               applyDisabled={!filters.hasPendingChanges}
-              className='hover-scrollbar sticky top-0 hidden max-h-[calc(100dvh-9rem)] self-start overflow-y-auto xl:block'
+              className='hover-scrollbar sticky top-0 hidden max-h-[calc(100dvh-9rem)] self-start overflow-y-auto lg:block'
             />
 
             <div className='min-w-0'>
@@ -289,7 +289,7 @@ export function ModelSquare() {
                 </div>
               </div>
 
-              <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4'>
+              <div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'>
                 {filters.filteredModels.map((model) => (
                   <ModelCard
                     key={model.model_name}
