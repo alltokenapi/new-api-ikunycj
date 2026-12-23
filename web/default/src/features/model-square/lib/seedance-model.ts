@@ -1,10 +1,13 @@
 export function getSeedanceDisplayName(modelName: string): string | undefined {
-  const match = /^(?:(?:dreamina|doubao)-)?seedance-(\d+)-(\d+)(?:-([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*))?(?:-\d{6})?$/.exec(
-    modelName
-  )
+  const match =
+    /^(?:(dreamina|doubao)-)?seedance-(\d+)-(\d+)(?:-([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*))?(?:-\d{6})?$/.exec(
+      modelName
+    )
   if (!match) return undefined
 
-  const [, major, minor, version] = match
+  const [, edition, major, minor, version] = match
+  const model = `Seedance-${major}.${minor}`
+  const family = edition ? `${edition[0].toUpperCase()}${edition.slice(1)}-${model}` : model
   const variant = version
     ?.split('-')
     .map((part) =>
@@ -12,6 +15,6 @@ export function getSeedanceDisplayName(modelName: string): string | undefined {
         ? part.toUpperCase()
         : part.charAt(0).toUpperCase() + part.slice(1)
     )
-    .join(' ')
-  return variant ? `Seedance ${major}.${minor} ${variant}` : `Seedance ${major}.${minor}`
+    .join('-')
+  return variant ? `${family}-${variant}` : family
 }
