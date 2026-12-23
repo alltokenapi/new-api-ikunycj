@@ -14,6 +14,18 @@ var ModelList = []string{
 	"doubao-seedance-2-5-flash-261115",
 }
 
+// BytePlusModelList uses the IDs accepted by BytePlus ModelArk.
+var BytePlusModelList = []string{
+	"seedance-1-0-pro-250528",
+	"seedance-1-0-pro-fast-251015",
+	"dreamina-seedance-2-0-260128",
+	"dreamina-seedance-2-0-fast-260128",
+	"dreamina-seedance-2-0-mini-260615",
+	"dreamina-seedance-2-5-260628",
+	"dreamina-seedance-2-5-flash-261115",
+	"dreamina-seedance-2-6-261215",
+}
+
 var ChannelName = "doubao-video"
 
 // videoPriceKey 价格表的键：输出分辨率档（is1080p/is4k 均为 false 即 480p/720p 基准档）、输入是否含视频。

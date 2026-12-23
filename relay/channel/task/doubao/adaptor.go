@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -111,7 +113,10 @@ type TaskAdaptor struct {
 
 func (a *TaskAdaptor) Init(info *relaycommon.RelayInfo) {
 	a.ChannelType = info.ChannelType
-	a.baseURL = info.ChannelBaseUrl
+	a.baseURL = strings.TrimRight(info.ChannelBaseUrl, "/")
+	if a.baseURL == "" && a.ChannelType == constant.ChannelTypeBytePlusVideo {
+		a.baseURL = constant.ChannelBaseURLs[constant.ChannelTypeBytePlusVideo]
+	}
 	a.apiKey = info.ApiKey
 }
 
@@ -123,7 +128,12 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 
 // BuildRequestURL constructs the upstream URL.
 func (a *TaskAdaptor) BuildRequestURL(_ *relaycommon.RelayInfo) (string, error) {
-	return fmt.Sprintf("%s/api/v3/contents/generations/tasks", a.baseURL), nil
+	return arkTaskURL(a.baseURL), nil
+}
+
+func arkTaskURL(baseURL string) string {
+	baseURL = strings.TrimRight(baseURL, "/")
+	return strings.TrimSuffix(baseURL, "/api/v3") + "/api/v3/contents/generations/tasks"
 }
 
 // BuildRequestHeader sets required headers.
@@ -136,6 +146,10 @@ func (a *TaskAdaptor) BuildRequestHeader(_ *gin.Context, req *http.Request, _ *r
 
 // EstimateBilling 根据请求 metadata 中的输出分辨率与是否包含视频输入，返回相对基准价的计费 OtherRatio。
 func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInfo) map[string]float64 {
+	if a.ChannelType == constant.ChannelTypeBytePlusVideo {
+		// The two regions have independent administrator-configured prices.
+		return nil
+	}
 	req, err := relaycommon.GetTaskRequest(c)
 	if err != nil {
 		return nil
@@ -194,6 +208,19 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 	} else {
 		info.UpstreamModelName = body.Model
 	}
+	if a.ChannelType == constant.ChannelTypeBytePlusVideo {
+		var automatic *bool
+		if raw, specified := req.Metadata["auto_create_assets"]; specified {
+			enabled, ok := raw.(bool)
+			if !ok {
+				return nil, &AssetDispatchError{http.StatusBadRequest, "invalid_auto_create_assets"}
+			}
+			automatic = &enabled
+		}
+		if err := dispatchBytePlusAssets(c.Request.Context(), info, body, automatic); err != nil {
+			return nil, err
+		}
+	}
 	data, err := common.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -244,7 +271,7 @@ func (a *TaskAdaptor) FetchTask(baseUrl, key string, body map[string]any, proxy 
 		return nil, fmt.Errorf("invalid task_id")
 	}
 
-	uri := fmt.Sprintf("%s/api/v3/contents/generations/tasks/%s", baseUrl, taskID)
+	uri := arkTaskURL(baseUrl) + "/" + url.PathEscape(taskID)
 
 	req, err := http.NewRequest(http.MethodGet, uri, nil)
 	if err != nil {
@@ -295,6 +322,8 @@ func (a *TaskAdaptor) convertToRequestPayload(req *relaycommon.TaskSubmitReq) (*
 
 	if sec, _ := strconv.Atoi(req.Seconds); sec > 0 {
 		r.Duration = lo.ToPtr(dto.IntValue(sec))
+	} else if a.ChannelType == constant.ChannelTypeBytePlusVideo && r.Duration == nil && req.Duration != 0 {
+		r.Duration = lo.ToPtr(dto.IntValue(req.Duration))
 	}
 
 	r.Content = lo.Reject(r.Content, func(c ContentItem, _ int) bool { return c.Type == "text" })

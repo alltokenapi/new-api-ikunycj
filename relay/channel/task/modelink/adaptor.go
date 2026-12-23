@@ -114,14 +114,35 @@ func buildBody(p profile, suffix string, fields map[string]json.RawMessage) (map
 				return nil, 0, errors.New("generate_audio must be boolean")
 			}
 			body[key] = *value
-		case key == "image_urls" && (suffix == "/edit" || suffix == "/reference-to-video"):
+		case key == "auto_create_assets" && p.seedance && (suffix == "/reference-to-video" || suffix == "/image-to-video"):
+			var value *bool
+			if err := common.Unmarshal(raw, &value); err != nil || value == nil {
+				return nil, 0, errors.New("auto_create_assets must be boolean")
+			}
+			body[key] = *value
+		case suffix == "/image-to-video" && (key == "image_url" || key == "end_image_url"):
+			ref, err := stringField(key)
+			if err != nil || !httpsURL(ref) {
+				return nil, 0, errors.New("image references must be HTTPS URLs")
+			}
+			body[key] = ref
+		case (key == "image_urls" && suffix == "/edit") ||
+			(suffix == "/reference-to-video" && (key == "image_urls" || key == "video_urls" || key == "audio_urls")):
+			max := p.references
+			if key != "image_urls" && p.references == 9 {
+				max = 3
+			} else if key != "image_urls" && p.references == 30 {
+				max = 10
+			} else if key != "image_urls" {
+				max = 5
+			}
 			var refs []string
-			if err := common.Unmarshal(raw, &refs); err != nil || len(refs) == 0 || len(refs) > p.references {
-				return nil, 0, errors.New("invalid number of image references")
+			if err := common.Unmarshal(raw, &refs); err != nil || len(refs) > max {
+				return nil, 0, errors.New("invalid number of media references")
 			}
 			for _, ref := range refs {
 				if !httpsURL(ref) {
-					return nil, 0, errors.New("image references must be HTTPS URLs")
+					return nil, 0, errors.New("media references must be HTTPS URLs")
 				}
 			}
 			body[key] = refs
@@ -129,8 +150,22 @@ func buildBody(p profile, suffix string, fields map[string]json.RawMessage) (map
 			return nil, 0, fmt.Errorf("unsupported field: %s", key)
 		}
 	}
-	if (suffix == "/edit" || suffix == "/reference-to-video") && body["image_urls"] == nil {
+	images, _ := body["image_urls"].([]string)
+	videos, _ := body["video_urls"].([]string)
+	audio, _ := body["audio_urls"].([]string)
+	if suffix == "/edit" && len(images) == 0 {
 		return nil, 0, errors.New("image_urls is required")
+	}
+	if suffix == "/image-to-video" && body["image_url"] == nil {
+		return nil, 0, errors.New("image_url is required")
+	}
+	if suffix == "/reference-to-video" {
+		if len(images)+len(videos) == 0 {
+			return nil, 0, errors.New("image_urls or video_urls is required")
+		}
+		if p.references == 9 && len(images)+len(videos)+len(audio) > 12 {
+			return nil, 0, errors.New("too many media references")
+		}
 	}
 	if !p.image {
 		body["duration"] = seconds

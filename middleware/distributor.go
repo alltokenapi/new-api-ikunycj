@@ -172,7 +172,7 @@ func Distribute() func(c *gin.Context) {
 
 // Checks task-only and Advanced Custom channels during affinity selection.
 func channelSupportsRequestPath(channel *model.Channel, requestPath string, requestModel string) bool {
-	if channel == nil || !constant.ChannelMatchesModelinkQueue(channel.Type, requestPath) {
+	if channel == nil || !constant.ChannelSupportsTaskPath(channel.Type, requestPath) {
 		return false
 	}
 	if channel.Type != constant.ChannelTypeAdvancedCustom {

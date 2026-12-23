@@ -44,6 +44,7 @@ import {
   useModelDiscounts,
 } from './lib/featured-store'
 import { getModelCategory, type ModelCategory } from './lib/model-category'
+import { getSeedanceVariant } from './lib/seedance-variant'
 import { useModelSquareFilters } from './lib/use-model-square-filters'
 
 const TOKEN_UNIT: TokenUnit = 'M'
@@ -206,6 +207,7 @@ export function ModelSquare() {
                     priceRate={priceRate}
                     usdExchangeRate={usdExchangeRate}
                     discountLabel={discounts[model.model_name]}
+                    variantLabel={getSeedanceVariant(model.model_name)}
                     onClick={() => setSelectedModelName(model.model_name)}
                   />
                 ))}
@@ -232,6 +234,7 @@ export function ModelSquare() {
                         key={model.model_name}
                         model={model}
                         discountLabel={discounts[model.model_name]}
+                        variantLabel={getSeedanceVariant(model.model_name)}
                         onClick={() => setSelectedModelName(model.model_name)}
                       />
                     ))}
@@ -299,6 +302,7 @@ export function ModelSquare() {
                     usdExchangeRate={usdExchangeRate}
                     showOfficialPrice
                     discountLabel={discounts[model.model_name]}
+                    variantLabel={getSeedanceVariant(model.model_name)}
                     onClick={() => setSelectedModelName(model.model_name)}
                   />
                 ))}

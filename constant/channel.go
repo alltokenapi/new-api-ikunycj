@@ -59,14 +59,24 @@ const (
 	ChannelTypeCodex          = 57
 	ChannelTypeAdvancedCustom = 58
 	ChannelTypeModelink       = 59
+	ChannelTypeBytePlusVideo  = 60
 	ChannelTypeDummy          // this one is only for count, do not add any channel after this
 
 )
 
 const ModelinkQueuePrefix = "/modelink/queue"
 
-func ChannelMatchesModelinkQueue(channelType int, path string) bool {
-	return (channelType == ChannelTypeModelink) == strings.HasPrefix(path, ModelinkQueuePrefix+"/")
+func ChannelSupportsTaskPath(channelType int, path string) bool {
+	if path == "" {
+		return true
+	}
+	if channelType == ChannelTypeModelink || strings.HasPrefix(path, ModelinkQueuePrefix+"/") {
+		return channelType == ChannelTypeModelink && strings.HasPrefix(path, ModelinkQueuePrefix+"/")
+	}
+	if channelType == ChannelTypeBytePlusVideo {
+		return path == "/v1/videos" || path == "/v1/video/generations"
+	}
+	return true
 }
 
 var ChannelBaseURLs = []string{
@@ -130,6 +140,7 @@ var ChannelBaseURLs = []string{
 	"https://chatgpt.com",                       //57
 	"",                                          //58
 	"https://api.modelink.ai",                   //59
+	"https://ark.ap-southeast.bytepluses.com", //60
 }
 
 var ChannelTypeNames = map[int]string{
@@ -189,6 +200,7 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeCodex:          "ChatGPT Subscription (Codex)",
 	ChannelTypeAdvancedCustom: "Advanced Custom",
 	ChannelTypeModelink:       "Modelink",
+	ChannelTypeBytePlusVideo:  "BytePlus ModelArk",
 }
 
 func GetChannelTypeName(channelType int) string {

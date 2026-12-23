@@ -194,6 +194,11 @@ export const CHANNEL_OPTIONS = [
     color: 'blue',
     label: 'Modelink',
   },
+  {
+    value: 60,
+    color: 'blue',
+    label: 'BytePlus ModelArk',
+  },
 ];
 
 // Channel types that support upstream model list fetching in UI.

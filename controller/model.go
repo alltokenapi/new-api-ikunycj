@@ -98,6 +98,9 @@ func init() {
 			openAIModels = append(openAIModels, dto.OpenAIModels{Id: name, Object: "model", OwnedBy: adaptor.GetChannelName()})
 		}
 	}
+	for _, name := range doubao.BytePlusModelList {
+		openAIModels = append(openAIModels, dto.OpenAIModels{Id: name, Object: "model", OwnedBy: "BytePlus"})
+	}
 	openAIModelsMap = make(map[string]dto.OpenAIModels)
 	for _, aiModel := range openAIModels {
 		openAIModelsMap[aiModel.Id] = aiModel
@@ -117,6 +120,7 @@ func init() {
 	}
 	channelId2Models[constant.ChannelTypeModelink] = (&modelink.TaskAdaptor{}).GetModelList()
 	channelId2Models[constant.ChannelTypeDoubaoVideo] = doubao.ModelList
+	channelId2Models[constant.ChannelTypeBytePlusVideo] = doubao.BytePlusModelList
 	openAIModels = lo.UniqBy(openAIModels, func(m dto.OpenAIModels) string {
 		return m.Id
 	})

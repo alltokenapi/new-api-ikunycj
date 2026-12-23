@@ -25,6 +25,7 @@ import { getLobeIcon } from '@/lib/lobe-icon'
 export interface ModelSquareCompactCardProps {
   model: PricingModel
   discountLabel?: string
+  variantLabel?: string
   onClick?: () => void
 }
 
@@ -62,7 +63,7 @@ export const ModelSquareCompactCard = memo(function ModelSquareCompactCard(
           )}
         </span>
         <span className='text-muted-foreground mt-0.5 block truncate text-xs'>
-          {model.description || model.vendor_description || ''}
+          {props.variantLabel || model.description || model.vendor_description || ''}
         </span>
       </span>
     </button>

@@ -80,7 +80,7 @@ func (a *TaskAdaptor) FetchTask(baseURL, key string, body map[string]any, proxy 
 		}
 		req.Header.Set("Authorization", "Bearer "+key)
 		resp, err := client.Do(req)
-		if err == nil && resp.StatusCode != http.StatusOK {
+		if err == nil && resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
 			resp.Body.Close()
 			return nil, fmt.Errorf("Modelink query returned HTTP %d", resp.StatusCode)
 		}

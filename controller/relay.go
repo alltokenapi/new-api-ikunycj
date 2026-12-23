@@ -576,7 +576,7 @@ func RelayTask(c *gin.Context) {
 		}
 
 		// A transport or upstream server error can occur after a queue accepted the job.
-		if channel.Type == constant.ChannelTypeModelink && taskErr.StatusCode >= http.StatusInternalServerError {
+		if (channel.Type == constant.ChannelTypeModelink || channel.Type == constant.ChannelTypeBytePlusVideo) && taskErr.StatusCode >= http.StatusInternalServerError {
 			break
 		}
 		if !shouldRetryTaskRelay(c, channel.Id, taskErr, common.RetryTimes-retryParam.GetRetry()) {

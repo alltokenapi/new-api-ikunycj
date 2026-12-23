@@ -179,7 +179,7 @@ func filterAbilitiesByRequestPathAndModel(abilities []Ability, requestPath strin
 
 	filtered := make([]Ability, 0, len(abilities))
 	for _, ability := range abilities {
-		if !constant.ChannelMatchesModelinkQueue(channelTypes[ability.ChannelId], requestPath) {
+		if !constant.ChannelSupportsTaskPath(channelTypes[ability.ChannelId], requestPath) {
 			continue
 		}
 		config, isAdvancedCustom := advancedConfigs[ability.ChannelId]

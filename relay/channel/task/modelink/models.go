@@ -20,8 +20,15 @@ var profiles = map[string]profile{
 	"openai/gpt-image-2.5/flare":   {image: true, queryRoot: "openai/gpt-image-2.5"},
 	"openai/gpt-image-2.6/flare":   {image: true, queryRoot: "openai/gpt-image-2.6", references: 16},
 	"bytedance/seedance-2.0":       {minSeconds: 4, maxSeconds: 15, resolutions: []string{"480p", "720p", "1080p", "4k"}, references: 9, seedance: true},
-	"bytedance/seedance-2.5":       {minSeconds: 4, maxSeconds: 30, resolutions: []string{"480p", "720p", "1080p", "4k"}, seedance: true},
-	"bytedance/seedance-2.5/flash": {minSeconds: 4, maxSeconds: 30, resolutions: []string{"480p", "720p"}, queryRoot: "bytedance/seedance-2.5", seedance: true},
+	"bytedance/seedance-2.0/fast":  {minSeconds: 4, maxSeconds: 15, resolutions: []string{"480p", "720p"}, references: 9, queryRoot: "bytedance/seedance-2.0", seedance: true},
+	"bytedance/seedance-2.0/mini":  {minSeconds: 4, maxSeconds: 15, resolutions: []string{"480p", "720p"}, references: 9, queryRoot: "bytedance/seedance-2.0", seedance: true},
+	"bytedance/seedance-2.5":       {minSeconds: 4, maxSeconds: 30, resolutions: []string{"480p", "720p", "1080p", "4k"}, references: 30, seedance: true},
+	"bytedance/seedance-2.5/flash": {minSeconds: 4, maxSeconds: 30, resolutions: []string{"480p", "720p"}, references: 10, queryRoot: "bytedance/seedance-2.5", seedance: true},
+	"byteplus/seedance-2.0":        {minSeconds: 4, maxSeconds: 15, resolutions: []string{"480p", "720p", "1080p", "4k"}, references: 9, seedance: true},
+	"byteplus/seedance-2.0/fast":   {minSeconds: 4, maxSeconds: 15, resolutions: []string{"480p", "720p"}, references: 9, queryRoot: "byteplus/seedance-2.0", seedance: true},
+	"byteplus/seedance-2.0/mini":   {minSeconds: 4, maxSeconds: 15, resolutions: []string{"480p", "720p"}, references: 9, queryRoot: "byteplus/seedance-2.0", seedance: true},
+	"byteplus/seedance-2.5":        {minSeconds: 4, maxSeconds: 30, resolutions: []string{"480p", "720p", "1080p", "4k"}, references: 30, seedance: true},
+	"byteplus/seedance-2.5/flash":  {minSeconds: 4, maxSeconds: 30, resolutions: []string{"480p", "720p"}, references: 10, queryRoot: "byteplus/seedance-2.5", seedance: true},
 	"kling/v4":                     {minSeconds: 3, maxSeconds: 30, resolutions: []string{"1080p", "720p", "4k"}},
 	"minimax/h3":                   {minSeconds: 4, maxSeconds: 15, resolutions: []string{"2K", "768P"}},
 	"alibaba/happywan":             {minSeconds: 2, maxSeconds: 45, resolutions: []string{"1080P", "480P", "720P"}, dashscope: true},
@@ -44,7 +51,9 @@ func (p profile) supports(model, suffix string) bool {
 		}
 		return suffix == "/text-to-image"
 	}
-	return suffix == "/text-to-video" || (suffix == "/reference-to-video" && p.references > 0)
+	return suffix == "/text-to-video" ||
+		(p.seedance && suffix == "/image-to-video") ||
+		(suffix == "/reference-to-video" && p.references > 0)
 }
 
 func Submission(path string) (model, suffix string, ok bool) {

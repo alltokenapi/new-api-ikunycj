@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay/channel"
+	"github.com/QuantumNous/new-api/relay/channel/task/doubao"
 	"github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
@@ -150,8 +151,8 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	if platform == "" {
 		platform = GetTaskPlatform(c)
 	}
-	if c.FullPath() == constant.ModelinkQueuePrefix+"/*queue_path" && info.ChannelType != constant.ChannelTypeModelink {
-		return nil, service.TaskErrorWrapperLocal(errors.New("Modelink queue requires a Modelink channel"), "invalid_channel", http.StatusBadRequest)
+	if !constant.ChannelSupportsTaskPath(info.ChannelType, c.Request.URL.Path) {
+		return nil, service.TaskErrorWrapperLocal(errors.New("channel does not support the task endpoint"), "invalid_channel", http.StatusBadRequest)
 	}
 	adaptor := GetTaskAdaptor(platform)
 	if adaptor == nil {
@@ -216,6 +217,13 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	// 8. 构建请求体
 	requestBody, err := adaptor.BuildRequestBody(c, info)
 	if err != nil {
+		var assetErr *doubao.AssetDispatchError
+		if errors.As(err, &assetErr) {
+			if assetErr.Status == http.StatusConflict {
+				c.Header("Retry-After", "3")
+			}
+			return nil, service.TaskErrorWrapperLocal(err, assetErr.Code, assetErr.Status)
+		}
 		return nil, service.TaskErrorWrapper(err, "build_request_failed", http.StatusInternalServerError)
 	}
 

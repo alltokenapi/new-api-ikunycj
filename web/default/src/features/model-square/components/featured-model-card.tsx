@@ -40,6 +40,7 @@ export interface FeaturedModelCardProps {
   priceRate?: number
   usdExchangeRate?: number
   discountLabel?: string
+  variantLabel?: string
   onClick?: () => void
 }
 
@@ -103,6 +104,11 @@ export function FeaturedModelCard(props: FeaturedModelCardProps) {
             </span>
           )}
         </div>
+        {props.variantLabel && (
+          <p className='mt-1 text-xs font-medium text-white/80'>
+            {props.variantLabel}
+          </p>
+        )}
         {highlights.length > 0 && (
           <p className='mt-1 truncate text-xs text-white/60'>
             {highlights.join(' · ')}

@@ -25,6 +25,10 @@ func TestQueuePayloads(t *testing.T) {
 		{path: "openai/gpt-image-2.6/flare/edit", input: `{"prompt":"edit"}`, wantErr: "image_urls"},
 		{path: "bytedance/seedance-2.5/text-to-video", input: `{"prompt":"video","duration":"30","resolution":"4K"}`, seconds: 30, duration: "30"},
 		{path: "bytedance/seedance-2.5/flash/text-to-video", input: `{"prompt":"video","resolution":"4K"}`, wantErr: "resolution"},
+		{path: "byteplus/seedance-2.0/mini/reference-to-video", input: `{"prompt":"video","video_urls":["https://example.test/video"],"auto_create_assets":true}`, seconds: 5, duration: "5"},
+		{path: "byteplus/seedance-2.5/flash/image-to-video", input: `{"prompt":"video","image_url":"https://example.test/frame","duration":"6"}`, seconds: 6, duration: "6"},
+		{path: "byteplus/seedance-2.5/reference-to-video", input: `{"prompt":"video","audio_urls":["https://example.test/audio"]}`, wantErr: "image_urls or video_urls"},
+
 		{path: "alibaba/happywan/text-to-video", input: `{"prompt":"video","duration":45,"generate_audio":false}`, seconds: 45, duration: 45},
 		{path: "alibaba/happywan/text-to-video", input: `{"prompt":"video","duration":46}`, wantErr: "duration"},
 	} {

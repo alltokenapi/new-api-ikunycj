@@ -221,7 +221,7 @@ func filterChannelsByRequestPathAndModel(channels []int, requestPath string, mod
 			filtered = append(filtered, channelId)
 			continue
 		}
-		if !constant.ChannelMatchesModelinkQueue(channel.Type, requestPath) {
+		if !constant.ChannelSupportsTaskPath(channel.Type, requestPath) {
 			continue
 		}
 		if channel.Type != constant.ChannelTypeAdvancedCustom {
