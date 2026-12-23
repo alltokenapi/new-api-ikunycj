@@ -24,17 +24,22 @@ import (
 
 type TaskAdaptor struct {
 	taskcommon.BaseBilling
-	path      string
-	suffix    string
-	body      map[string]any
-	seconds   int
-	dashscope bool
+	path         string
+	queueModel   string
+	unifiedVideo bool
+	suffix       string
+	body         map[string]any
+	seconds      int
+	dashscope    bool
 }
 
 func (*TaskAdaptor) Init(*relaycommon.RelayInfo) {}
 func (*TaskAdaptor) GetChannelName() string      { return "Modelink" }
 
 func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskError {
+	if constant.IsVideoTaskSubmissionPath(c.Request.URL.Path) {
+		return a.validateUnifiedVideo(c, info)
+	}
 	modelName, suffix, ok := Submission(c.Param("queue_path"))
 	if !ok || modelName != info.OriginModelName || c.Query("fal_webhook") != "" || c.ContentType() != "application/json" {
 		return service.TaskErrorWrapperLocal(errors.New("use a supported Modelink queue route with JSON and without a webhook"), "invalid_request", http.StatusBadRequest)
@@ -50,7 +55,7 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	if err != nil {
 		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 	}
-	a.body, a.seconds, a.suffix = body, seconds, suffix
+	a.body, a.seconds, a.suffix, a.queueModel = body, seconds, suffix, modelName
 	info.Action = constant.TaskActionGenerate
 	return nil
 }
@@ -189,7 +194,10 @@ func httpsURL(value string) bool {
 	return err == nil && strings.EqualFold(u.Scheme, "https") && u.Hostname() != "" && u.User == nil
 }
 
-func (a *TaskAdaptor) EstimateBilling(_ *gin.Context, _ *relaycommon.RelayInfo) map[string]float64 {
+func (a *TaskAdaptor) EstimateBilling(_ *gin.Context, info *relaycommon.RelayInfo) map[string]float64 {
+	if a.unifiedVideo {
+		return a.unifiedVideoBilling(info.OriginModelName)
+	}
 	if a.seconds == 0 {
 		return nil
 	}
@@ -210,13 +218,14 @@ func (a *TaskAdaptor) BuildRequestHeader(_ *gin.Context, req *http.Request, info
 }
 
 func (a *TaskAdaptor) BuildRequestBody(_ *gin.Context, info *relaycommon.RelayInfo) (io.Reader, error) {
-	// A channel mapping must not silently change the validated billing profile.
-	if info.UpstreamModelName != info.OriginModelName {
-		return nil, errors.New("Modelink routes require the original model name")
+	// Allow an explicit mapping to the same queue, without changing edition or tiers.
+	if info.UpstreamModelName != info.OriginModelName && info.UpstreamModelName != a.queueModel {
+		return nil, errors.New("Modelink mapping must match the validated model")
 	}
-	p := profiles[info.UpstreamModelName]
+	info.UpstreamModelName = a.queueModel
+	p := profiles[a.queueModel]
 	a.dashscope = p.dashscope
-	a.path = "/queue/" + info.UpstreamModelName + a.suffix
+	a.path = "/queue/" + a.queueModel + a.suffix
 	body := a.body
 	if a.dashscope {
 		a.path = "/dashscope/api/v1/services/aigc/video-generation/video-synthesis"

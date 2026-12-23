@@ -81,13 +81,17 @@ func ChannelSupportsTaskPath(channelType int, path string) bool {
 	if path == "" {
 		return true
 	}
-	if channelType == ChannelTypeModelink || strings.HasPrefix(path, ModelinkQueuePrefix+"/") {
-		return channelType == ChannelTypeModelink && strings.HasPrefix(path, ModelinkQueuePrefix+"/")
+	if strings.HasPrefix(path, ModelinkQueuePrefix+"/") {
+		return channelType == ChannelTypeModelink
 	}
-	if channelType == ChannelTypeBytePlusVideo {
-		return path == "/v1/videos" || path == "/v1/video/generations"
+	if channelType == ChannelTypeBytePlusVideo || channelType == ChannelTypeModelink {
+		return IsVideoTaskSubmissionPath(path)
 	}
 	return true
+}
+
+func IsVideoTaskSubmissionPath(path string) bool {
+	return path == "/v1/videos" || path == "/v1/video/generations"
 }
 
 var ChannelBaseURLs = []string{

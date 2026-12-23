@@ -10,6 +10,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
@@ -214,5 +215,35 @@ func WriteQuery(c *gin.Context, task *model.Task) {
 
 func WriteSubmitted(c *gin.Context, task *model.Task) {
 	name := task.Properties.OriginModelName
+	if constant.IsVideoTaskSubmissionPath(c.Request.URL.Path) {
+		c.JSON(http.StatusOK, openAIVideoTask(task))
+		return
+	}
 	c.JSON(http.StatusOK, statusResponse(task.TaskID, profiles[name].root(name), model.TaskStatusQueued))
+}
+
+func openAIVideoTask(task *model.Task) *dto.OpenAIVideo {
+	video := dto.NewOpenAIVideo()
+	video.ID, video.TaskID = task.TaskID, task.TaskID
+	video.Model = task.Properties.OriginModelName
+	video.CreatedAt = task.CreatedAt
+	if task.Status != model.TaskStatusNotStart {
+		video.Status = task.Status.ToVideoStatus()
+	}
+	video.SetProgressStr(task.Progress)
+	switch task.Status {
+	case model.TaskStatusSuccess:
+		video.CompletedAt = task.FinishTime
+		video.SetMetadata("url", task.GetResultURL())
+	case model.TaskStatusFailure:
+		video.Error = &dto.OpenAIVideoError{Code: "task_failed", Message: task.FailReason}
+	}
+	return video
+}
+
+func (*TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
+	if _, ok := unifiedSeedanceModels[task.Properties.OriginModelName]; !ok {
+		return nil, fmt.Errorf("task was submitted through the Modelink queue")
+	}
+	return common.Marshal(openAIVideoTask(task))
 }

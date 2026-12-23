@@ -14,6 +14,19 @@ type profile struct {
 	dashscope, seedance    bool
 }
 
+var unifiedSeedanceModels = map[string]string{
+	"doubao-seedance-2-0-260128":         "bytedance/seedance-2.0",
+	"doubao-seedance-2-0-fast-260128":    "bytedance/seedance-2.0/fast",
+	"doubao-seedance-2-0-mini-260615":    "bytedance/seedance-2.0/mini",
+	"doubao-seedance-2-5-260628":         "bytedance/seedance-2.5",
+	"doubao-seedance-2-5-flash-261115":   "bytedance/seedance-2.5/flash",
+	"dreamina-seedance-2-0-260128":       "byteplus/seedance-2.0",
+	"dreamina-seedance-2-0-fast-260128":  "byteplus/seedance-2.0/fast",
+	"dreamina-seedance-2-0-mini-260615":  "byteplus/seedance-2.0/mini",
+	"dreamina-seedance-2-5-260628":       "byteplus/seedance-2.5",
+	"dreamina-seedance-2-5-flash-261115": "byteplus/seedance-2.5/flash",
+}
+
 var profiles = map[string]profile{
 	"google/nano-banana-2.1":       {image: true, resolutions: []string{"1K", "2K", "4K"}, references: 14},
 	"google/nano-banana-3":         {image: true, resolutions: []string{"1K", "2K", "4K"}},
@@ -68,8 +81,11 @@ func Submission(path string) (model, suffix string, ok bool) {
 }
 
 func (a *TaskAdaptor) GetModelList() []string {
-	models := make([]string, 0, len(profiles))
+	models := make([]string, 0, len(profiles)+len(unifiedSeedanceModels))
 	for model := range profiles {
+		models = append(models, model)
+	}
+	for model := range unifiedSeedanceModels {
 		models = append(models, model)
 	}
 	slices.Sort(models)
