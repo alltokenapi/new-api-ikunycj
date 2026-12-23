@@ -46,8 +46,14 @@ func dispatchSeedanceAssets(ctx context.Context, info *relaycommon.RelayInfo, pa
 	var pool seedanceAssetPool
 	ravenzone := constant.IsRavenzoneVideoResource(info.ChannelType, info.ChannelBaseUrl)
 	poolEnv := "BYTEPLUS_ASSET_POOLS_FILE"
-	if ravenzone {
+	region, assetURL := "ap-southeast-1", "https://ark.ap-southeast-1.byteplusapi.com/"
+	switch {
+	case ravenzone:
 		poolEnv = "RAVENZONE_ASSET_POOLS_FILE"
+		assetURL = "https://assets.ravenzone.cn/"
+	case isVolcengineAssetResource(info.ChannelBaseUrl):
+		poolEnv = "VOLCENGINE_ASSET_POOLS_FILE"
+		region, assetURL = "cn-beijing", "https://ark.cn-beijing.volcengineapi.com/"
 	}
 	if path := os.Getenv(poolEnv); path != "" {
 		data, err := os.ReadFile(path)
@@ -103,16 +109,14 @@ func dispatchSeedanceAssets(ctx context.Context, info *relaycommon.RelayInfo, pa
 		AccessKeyID:     os.Getenv(pool.CredentialEnv + "_ACCESS_KEY_ID"),
 		SecretAccessKey: os.Getenv(pool.CredentialEnv + "_SECRET_ACCESS_KEY"),
 		SessionToken:    os.Getenv(pool.CredentialEnv + "_SESSION_TOKEN"),
-		Region:          "ap-southeast-1",
+		Region:          region,
 		Service:         "ark",
 	}
-	assetURL := "https://ark.ap-southeast-1.byteplusapi.com/"
 	sign := credentials.Sign
 	if ravenzone {
 		if strings.TrimSpace(info.ApiKey) == "" {
 			return &AssetDispatchError{http.StatusServiceUnavailable, "asset_pool_unavailable"}
 		}
-		assetURL = "https://assets.ravenzone.cn/"
 		sign = func(req *http.Request) *http.Request {
 			req.Header.Set("Authorization", "Bearer "+info.ApiKey)
 			return req
@@ -126,7 +130,7 @@ func dispatchSeedanceAssets(ctx context.Context, info *relaycommon.RelayInfo, pa
 	for i := range sources {
 		item := &sources[i]
 		scope := []any{info.UserId, info.ChannelId, info.UsingGroup, pool.ProjectName, pool.AssetGroupID, item.kind, item.media.URL}
-		if ravenzone {
+		if poolEnv != "BYTEPLUS_ASSET_POOLS_FILE" {
 			scope = append(scope, assetURL)
 		}
 		identity, err := common.Marshal(scope)
@@ -235,4 +239,31 @@ func callSeedanceAsset(ctx context.Context, endpoint string, authenticate func(*
 		return seedanceAsset{}, errors.New("asset API rejected the request")
 	}
 	return envelope.Result, nil
+}
+
+// ResolveLibraryMedia resolves a customer's local IDs before any upstream asset import.
+func ResolveLibraryMedia(ctx context.Context, userID int, content []ContentItem) (bool, error) {
+	managed := false
+	for _, item := range content {
+		for kind, media := range map[string]*MediaURL{"image": item.ImageURL, "video": item.VideoURL, "audio": item.AudioURL} {
+			if media == nil {
+				continue
+			}
+			url, err := model.ResolveSeedanceLibraryURL(ctx, userID, kind, media.URL)
+			if errors.Is(err, model.ErrSeedanceLibraryAssetUnavailable) {
+				return false, &AssetDispatchError{http.StatusNotFound, "asset_not_found"}
+			}
+			if err != nil {
+				return false, &AssetDispatchError{http.StatusServiceUnavailable, "asset_library_unavailable"}
+			}
+			managed = managed || url != media.URL
+			media.URL = url
+		}
+	}
+	return managed, nil
+}
+
+func isVolcengineAssetResource(baseURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(baseURL))
+	return err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, "ark.cn-beijing.volces.com") && u.User == nil
 }

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -42,7 +43,7 @@ func TestModelinkQueueSubmitPollAndRead(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	model.LOG_DB = model.DB
-	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.User{}, &model.Token{}, &model.Task{}, &model.Log{}, &model.UserSubscription{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.User{}, &model.Token{}, &model.Task{}, &model.Log{}, &model.UserSubscription{}, &model.SeedanceLibraryAsset{}, &model.SeedanceLibraryGroup{}))
 	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"google/nano-banana-2.1":0.01,"dreamina-seedance-2-5-flash-261115":0.03}`))
 	service.InitHttpClient()
 	service.GetTaskAdaptorFunc = func(platform constant.TaskPlatform) service.TaskPollingAdaptor {
@@ -82,7 +83,7 @@ func TestModelinkQueueSubmitPollAndRead(t *testing.T) {
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = w.Write([]byte(`{"request_id":"provider-video"}`))
 		case "/queue/byteplus/seedance-2.5/requests/provider-video/status":
-			_, _ = w.Write([]byte(`{"status":"COMPLETED","result":{"video":{"url":"https://example.test/video.mp4"}}}`))
+			_, _ = w.Write([]byte(`{"status":"COMPLETED","result":{"video":{"url":"https://example.test/video.mp4"},"usage":{"total_tokens":12}}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -178,4 +179,52 @@ func TestModelinkQueueSubmitPollAndRead(t *testing.T) {
 	assert.Equal(t, native.Id, nativeTask.ChannelId)
 	assert.Equal(t, "native-video", nativeTask.GetUpstreamTaskID())
 	assert.Equal(t, videoTask.Quota, nativeTask.Quota)
+
+	library := call(http.MethodPost, "/v1/assets", "ownerkey",
+		`{"type":"image","name":"reference","url":"https://example.test/reference.jpg"}`)
+	require.Equal(t, http.StatusCreated, library.Code, library.Body.String())
+	require.NotContains(t, library.Body.String(), "https://example.test/reference.jpg")
+	var asset struct {
+		ID  string `json:"id"`
+		URI string `json:"uri"`
+	}
+	require.NoError(t, common.Unmarshal(library.Body.Bytes(), &asset))
+	require.Equal(t, "asset://"+asset.ID, asset.URI)
+	lookup := call(http.MethodGet, "/v1/assets/"+asset.ID, "otherkey", "")
+	require.Equal(t, http.StatusNotFound, lookup.Code)
+
+	arkRequest := `{"model":"dreamina-seedance-2-5-flash-261115","duration":6,"content":[{"type":"text","text":"video prompt"},{"type":"image_url","role":"first_frame","image_url":{"url":"` + asset.URI + `"}}]}`
+	arkPath := constant.ArkVideoTaskPath
+	wrongOwner := call(http.MethodPost, arkPath, "otherkey", arkRequest)
+	require.Equal(t, http.StatusNotFound, wrongOwner.Code, wrongOwner.Body.String())
+	require.Eventually(t, func() bool {
+		var token model.Token
+		return model.DB.Where("key = ?", "otherkey").First(&token).Error == nil &&
+			token.RemainQuota == 100000-nativeTask.Quota
+	}, time.Second, 10*time.Millisecond, "rejected cross-account reference must be refunded")
+	ark := call(http.MethodPost, arkPath, "ownerkey", arkRequest)
+	require.Equal(t, http.StatusOK, ark.Code, ark.Body.String())
+	var arkSubmitted struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, common.Unmarshal(ark.Body.Bytes(), &arkSubmitted))
+	assert.JSONEq(t, `{"id":"`+arkSubmitted.ID+`"}`, ark.Body.String())
+	var arkTask model.Task
+	require.NoError(t, model.DB.Where("task_id = ?", arkSubmitted.ID).First(&arkTask).Error)
+	require.NoError(t, service.UpdateVideoTasks(t.Context(), arkTask.Platform,
+		map[int][]string{ch.Id: {"provider-video"}}, map[string]*model.Task{"provider-video": &arkTask}))
+	arkResult := call(http.MethodGet, arkPath+"/"+arkSubmitted.ID, "ownerkey", "")
+	require.Equal(t, http.StatusOK, arkResult.Code, arkResult.Body.String())
+	assert.Contains(t, arkResult.Body.String(), `"status":"succeeded"`)
+	assert.Contains(t, arkResult.Body.String(), `"video_url":"https://example.test/video.mp4"`)
+	assert.Contains(t, arkResult.Body.String(), `"total_tokens":12`)
+
+	compat := call(http.MethodPost, "/ark/assets?Action=GetAsset&Version=2024-01-01",
+		"ownerkey", `{"Id":"`+asset.ID+`","ProjectName":"default"}`)
+	require.Equal(t, http.StatusOK, compat.Code, compat.Body.String())
+	assert.Contains(t, compat.Body.String(), `"Status":"Registered"`)
+	deleted := call(http.MethodDelete, "/v1/assets/"+asset.ID, "ownerkey", "")
+	require.Equal(t, http.StatusNoContent, deleted.Code, deleted.Body.String())
+	revoked := call(http.MethodPost, arkPath, "ownerkey", arkRequest)
+	assert.Equal(t, http.StatusNotFound, revoked.Code, revoked.Body.String())
 }

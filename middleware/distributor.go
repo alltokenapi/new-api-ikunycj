@@ -291,6 +291,18 @@ func getModelRequest(c *gin.Context) (*ModelRequest, bool, error) {
 		}
 		c.Set("platform", string(constant.TaskPlatformSuno))
 		c.Set("relay_mode", relayMode)
+	} else if c.FullPath() == constant.ArkVideoTaskPath || c.FullPath() == constant.ArkVideoTaskPath+"/:task_id" {
+		if c.Request.Method == http.MethodPost {
+			req, err := getModelFromRequest(c)
+			if err != nil {
+				return nil, false, err
+			}
+			modelRequest.Model = req.Model
+			c.Set("relay_mode", relayconstant.RelayModeVideoSubmit)
+		} else {
+			shouldSelectChannel = false
+			modelRequest.Model = getTaskOriginModelName(c)
+		}
 	} else if c.FullPath() == constant.ModelinkQueuePrefix+"/*queue_path" {
 		if c.Request.Method == http.MethodPost {
 			name, _, ok := modelink.Submission(c.Param("queue_path"))

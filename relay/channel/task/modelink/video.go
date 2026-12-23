@@ -1,14 +1,17 @@
 package modelink
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay/channel/task/doubao"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
@@ -32,8 +35,12 @@ func (a *TaskAdaptor) validateUnifiedVideo(c *gin.Context, info *relaycommon.Rel
 	if err != nil {
 		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 	}
-	fields, suffix, err := seedanceVideoFields(req)
+	fields, suffix, err := seedanceVideoFields(c.Request.Context(), info.UserId, req)
 	if err != nil {
+		var assetErr *doubao.AssetDispatchError
+		if errors.As(err, &assetErr) {
+			return service.TaskErrorWrapperLocal(err, assetErr.Code, assetErr.Status)
+		}
 		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 	}
 	body, _, err := buildBody(profiles[queueModel], suffix, fields)
@@ -44,7 +51,7 @@ func (a *TaskAdaptor) validateUnifiedVideo(c *gin.Context, info *relaycommon.Rel
 	return nil
 }
 
-func seedanceVideoFields(req relaycommon.TaskSubmitReq) (map[string]json.RawMessage, string, error) {
+func seedanceVideoFields(ctx context.Context, userID int, req relaycommon.TaskSubmitReq) (map[string]json.RawMessage, string, error) {
 	if req.InputReference != "" || req.Size != "" {
 		return nil, "", errors.New("use HTTPS images or metadata.content for media and metadata.resolution for output size")
 	}
@@ -148,13 +155,48 @@ func seedanceVideoFields(req relaycommon.TaskSubmitReq) (map[string]json.RawMess
 		fields["auto_create_assets"] = true
 	}
 
+	managed := false
+	resolve := func(kind, value string) (string, error) {
+		resolved, err := model.ResolveSeedanceLibraryURL(ctx, userID, kind, value)
+		if errors.Is(err, model.ErrSeedanceLibraryAssetUnavailable) {
+			return "", &doubao.AssetDispatchError{Status: http.StatusNotFound, Code: "asset_not_found"}
+		}
+		if err != nil {
+			return "", &doubao.AssetDispatchError{Status: http.StatusServiceUnavailable, Code: "asset_library_unavailable"}
+		}
+		managed = managed || resolved != value
+		return resolved, nil
+	}
 	result := make(map[string]json.RawMessage, len(fields))
 	for key, value := range fields {
+		switch key {
+		case "image_url", "end_image_url":
+			resolved, err := resolve("image", value.(string))
+			if err != nil {
+				return nil, "", err
+			}
+			value = resolved
+		case "image_urls", "video_urls", "audio_urls":
+			kind := strings.TrimSuffix(key, "_urls")
+			refs := value.([]string)
+			resolved := make([]string, 0, len(refs))
+			for _, ref := range refs {
+				source, err := resolve(kind, ref)
+				if err != nil {
+					return nil, "", err
+				}
+				resolved = append(resolved, source)
+			}
+			value = resolved
+		}
 		data, err := common.Marshal(value)
 		if err != nil {
 			return nil, "", err
 		}
 		result[key] = data
+	}
+	if managed {
+		result["auto_create_assets"] = json.RawMessage("true")
 	}
 	return result, suffix, nil
 }

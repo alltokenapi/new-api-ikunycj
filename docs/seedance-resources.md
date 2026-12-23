@@ -90,3 +90,29 @@
 使用单张 `image`、多张 `images` 或带媒体类型和角色的 `metadata.content` 提供 HTTPS 素材。Modelink 将首尾帧和参考素材分别提交到对应队列，并默认启用临时素材登记。统一入口对 Modelink 渠道使用公开模型配置的固定按次价格，按现有火山档位规则应用相同倍率。需要在两类资源间切换的客户，在同一个公开模型 ID 下配置固定价格；已有 `/modelink/queue` 调用仍使用对应队列模型的按秒价格。
 
 同一版本切换资源时，管理员调整分组允许的渠道及其优先级，客户沿用原 API Key、模型 ID 和调用路径。切换火山与 BytePlus **版本**时，客户改用对应的公开模型 ID。旧任务继续通过创建它的渠道查询。
+
+## Ark 兼容视频接口与统一素材库
+
+| 方法和路径 | 功能 |
+| --- | --- |
+| `POST /api/v3/contents/generations/tasks` | 提交 Seedance Ark JSON，返回本地 `id` |
+| `GET /api/v3/contents/generations/tasks/{task_id}` | 查询 Ark 任务状态和成片地址，返回上游已报告的用量 |
+| `POST /v1/assets` | 用 HTTPS 地址登记素材，返回 `asset://ast_…` |
+| `GET /v1/assets` | 查询当前客户的素材列表，可选 `group_id` 和 `offset` |
+| `GET /v1/assets/{asset_id}` | 查询当前客户的单个素材 |
+| `DELETE /v1/assets/{asset_id}` | 删除本地登记并撤销后续引用 |
+| `POST /ark/assets?Action=…&Version=2024-01-01` | 使用 Ark 风格的字段和响应信封访问同一素材库 |
+
+所有入口使用网关的 Bearer API Key。视频 SDK 的 Base URL 使用网关的 `/api/v3`，请求用 Ark 的 `model` 和 `content`，本版接受 `duration`、`ratio`、`resolution`、`generate_audio`、`auto_create_assets`。其他顶层参数返回 `400`。实际渠道由客户分组选取，与原有视频接口共用扣费和任务表。
+
+登记素材示例：
+
+```json
+{"type":"image","name":"参考图","url":"https://media.example.com/shot-1.png"}
+```
+
+登记后的 `asset://ast_…` 可以放进原有接口的图片字段或 Ark `content[].image_url.url`，也支持对应的音频和视频类型。素材归属按客户账号验证，请求中的媒体类型必须匹配登记类型。换资源时，已配置的目标素材池会按需重新登记；使用 Modelink 时由上游处理临时素材。火山官方素材池使用相同的资源池配置结构，文件环境变量为 `VOLCENGINE_ASSET_POOLS_FILE`，签名地域为 `cn-beijing`，并在渠道中映射到同项目的 `ep-…`。源 URL 需持续可读，真人素材需要对应项目中的授权。
+
+Ark 素材入口支持 `CreateAssetGroup`、`GetAssetGroup`、`ListAssetGroups`、`CreateAsset`、`GetAsset`、`ListAssets` 和 `DeleteAsset`，本地项目为 `default`。返回的 `Registered` 表示网关已记录来源，不代表供应商审核通过。客户可以直接引用本地 ID 提交视频，请求会按选中的资源处理审核；超出等待窗口按 `Retry-After` 重试。客户侧素材 Action 使用网关 Bearer 鉴权，需要为只支持 AK/SK 签名的客户端配置 HTTP 传输层。删除会撤销网关侧引用，已提交任务和上游素材按原资源的生命周期处理。
+
+火山原厂参考：[素材创建](https://docs.volcengine.com/docs/ark/create-asset-api)。

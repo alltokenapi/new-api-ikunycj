@@ -577,7 +577,8 @@ func RelayTask(c *gin.Context) {
 		}
 
 		// A transport or upstream server error can occur after a queue accepted the job.
-		if (channel.Type == constant.ChannelTypeModelink || channel.Type == constant.ChannelTypeBytePlusVideo ||
+		if (c.Request.URL.Path == constant.ArkVideoTaskPath ||
+			channel.Type == constant.ChannelTypeModelink || channel.Type == constant.ChannelTypeBytePlusVideo ||
 			constant.IsRavenzoneVideoResource(channel.Type, channel.GetBaseURL())) && taskErr.StatusCode >= http.StatusInternalServerError {
 			break
 		}
@@ -596,7 +597,8 @@ func RelayTask(c *gin.Context) {
 	if taskErr == nil {
 		isModelink := result.Platform == constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeModelink))
 		isRavenzone := constant.IsRavenzoneVideoResource(relayInfo.ChannelType, relayInfo.ChannelBaseUrl)
-		storeBeforeReply := isModelink || isRavenzone
+		isArk := c.Request.URL.Path == constant.ArkVideoTaskPath
+		storeBeforeReply := isModelink || isRavenzone || isArk
 		if !storeBeforeReply {
 			settleAndLogTask(c, relayInfo, result.Quota)
 		}
@@ -625,7 +627,9 @@ func RelayTask(c *gin.Context) {
 			}
 		} else if storeBeforeReply {
 			settleAndLogTask(c, relayInfo, result.Quota)
-			if isModelink {
+			if isArk {
+				c.JSON(http.StatusOK, gin.H{"id": task.TaskID})
+			} else if isModelink {
 				modelink.WriteSubmitted(c, task)
 			} else {
 				doubao.WriteSubmitted(c, relayInfo)
@@ -649,6 +653,10 @@ func settleAndLogTask(c *gin.Context, info *relaycommon.RelayInfo, quota int) {
 func respondTaskError(c *gin.Context, taskErr *dto.TaskError) {
 	if taskErr.StatusCode == http.StatusTooManyRequests {
 		taskErr.Message = "当前分组上游负载已饱和，请稍后再试"
+	}
+	if c.Request.URL.Path == constant.ArkVideoTaskPath {
+		writeArkVideoError(c, taskErr.StatusCode, taskErr.Code, taskErr.Message)
+		return
 	}
 	c.JSON(taskErr.StatusCode, taskErr)
 }

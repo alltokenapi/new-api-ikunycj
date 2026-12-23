@@ -9,6 +9,18 @@ import (
 )
 
 func SetVideoRouter(router *gin.Engine) {
+	ark := router.Group(constant.ArkVideoTaskPath)
+	ark.Use(middleware.RouteTag("relay"), middleware.TokenAuth())
+	ark.POST("", middleware.NormalizeArkVideoSubmit, middleware.Distribute(), controller.RelayTask)
+	ark.GET("/:task_id", middleware.Distribute(), controller.ArkSeedanceTaskFetch)
+
+	library := router.Group("/v1/assets", middleware.RouteTag("relay"), middleware.TokenAuth())
+	library.POST("", controller.SeedanceLibrary)
+	library.GET("", controller.SeedanceLibrary)
+	library.GET("/:asset_id", controller.SeedanceLibrary)
+	library.DELETE("/:asset_id", controller.SeedanceLibrary)
+	router.POST("/ark/assets", middleware.RouteTag("relay"), middleware.TokenAuth(), controller.ArkSeedanceLibrary)
+
 	queue := router.Group(constant.ModelinkQueuePrefix)
 	queue.Use(middleware.RouteTag("relay"), middleware.TokenAuth(), middleware.Distribute())
 	queue.POST("/*queue_path", controller.RelayTask)

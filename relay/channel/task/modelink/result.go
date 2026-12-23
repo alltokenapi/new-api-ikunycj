@@ -2,6 +2,7 @@ package modelink
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -28,10 +29,14 @@ type mediaResult struct {
 
 type response struct {
 	mediaResult
-	Result *mediaResult `json:"result"`
-	Status string       `json:"status"`
-	Error  any          `json:"error"`
-	Detail any          `json:"detail"`
+	Result *struct {
+		mediaResult
+		Usage json.RawMessage `json:"usage,omitempty"`
+	} `json:"result"`
+	Usage  json.RawMessage `json:"usage,omitempty"`
+	Status string          `json:"status"`
+	Error  any             `json:"error"`
+	Detail any             `json:"detail"`
 	Output struct {
 		Status   string `json:"task_status"`
 		VideoURL string `json:"video_url"`
@@ -41,7 +46,7 @@ type response struct {
 func (r response) media() mediaResult {
 	result := r.mediaResult
 	if r.Result != nil {
-		result = *r.Result
+		result = r.Result.mediaResult
 	}
 	if result.Video == nil && r.Output.VideoURL != "" {
 		result.Video = &mediaURL{URL: r.Output.VideoURL}

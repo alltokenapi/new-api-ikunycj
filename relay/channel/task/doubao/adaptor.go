@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -214,7 +215,17 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 	} else {
 		info.UpstreamModelName = body.Model
 	}
-	if a.ChannelType == constant.ChannelTypeBytePlusVideo || constant.IsRavenzoneVideoResource(a.ChannelType, a.baseURL) {
+	managed, err := ResolveLibraryMedia(c.Request.Context(), info.UserId, body.Content)
+	if err != nil {
+		return nil, err
+	}
+	assetPoolSupported := a.ChannelType == constant.ChannelTypeBytePlusVideo ||
+		constant.IsRavenzoneVideoResource(a.ChannelType, a.baseURL) ||
+		(isVolcengineAssetResource(a.baseURL) && os.Getenv("VOLCENGINE_ASSET_POOLS_FILE") != "")
+	if managed && !assetPoolSupported {
+		return nil, &AssetDispatchError{http.StatusBadRequest, "asset_pool_not_configured_for_endpoint"}
+	}
+	if assetPoolSupported {
 		var automatic *bool
 		if raw, specified := req.Metadata["auto_create_assets"]; specified {
 			enabled, ok := raw.(bool)
@@ -222,6 +233,9 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 				return nil, &AssetDispatchError{http.StatusBadRequest, "invalid_auto_create_assets"}
 			}
 			automatic = &enabled
+		}
+		if managed {
+			automatic = &managed
 		}
 		if err := dispatchSeedanceAssets(c.Request.Context(), info, body, automatic); err != nil {
 			return nil, err
@@ -260,7 +274,7 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 		return
 	}
 
-	if !constant.IsRavenzoneVideoResource(a.ChannelType, a.baseURL) {
+	if c.Request.URL.Path != constant.ArkVideoTaskPath && !constant.IsRavenzoneVideoResource(a.ChannelType, a.baseURL) {
 		WriteSubmitted(c, info)
 	}
 	return dResp.ID, responseBody, nil
