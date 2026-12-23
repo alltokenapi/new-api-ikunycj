@@ -15,6 +15,8 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel/lingyiwanwu"
 	"github.com/QuantumNous/new-api/relay/channel/minimax"
 	"github.com/QuantumNous/new-api/relay/channel/moonshot"
+	"github.com/QuantumNous/new-api/relay/channel/task/doubao"
+	"github.com/QuantumNous/new-api/relay/channel/task/modelink"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
@@ -88,6 +90,17 @@ func init() {
 			OwnedBy: "midjourney",
 		})
 	}
+	for _, adaptor := range []interface {
+		GetChannelName() string
+		GetModelList() []string
+	}{&modelink.TaskAdaptor{}, &doubao.TaskAdaptor{}} {
+		for _, name := range adaptor.GetModelList() {
+			openAIModels = append(openAIModels, dto.OpenAIModels{Id: name, Object: "model", OwnedBy: adaptor.GetChannelName()})
+		}
+	}
+	for _, name := range doubao.BytePlusModelList {
+		openAIModels = append(openAIModels, dto.OpenAIModels{Id: name, Object: "model", OwnedBy: "BytePlus"})
+	}
 	openAIModelsMap = make(map[string]dto.OpenAIModels)
 	for _, aiModel := range openAIModels {
 		openAIModelsMap[aiModel.Id] = aiModel
@@ -105,6 +118,9 @@ func init() {
 		adaptor.Init(meta)
 		channelId2Models[i] = adaptor.GetModelList()
 	}
+	channelId2Models[constant.ChannelTypeModelink] = (&modelink.TaskAdaptor{}).GetModelList()
+	channelId2Models[constant.ChannelTypeDoubaoVideo] = doubao.ModelList
+	channelId2Models[constant.ChannelTypeBytePlusVideo] = doubao.BytePlusModelList
 	openAIModels = lo.UniqBy(openAIModels, func(m dto.OpenAIModels) string {
 		return m.Id
 	})

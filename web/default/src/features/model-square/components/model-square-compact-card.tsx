@@ -51,7 +51,7 @@ export const ModelSquareCompactCard = memo(function ModelSquareCompactCard(
       <span className='min-w-0 flex-1'>
         <span className='flex items-center gap-1.5'>
           <span className='text-foreground block truncate text-sm font-semibold'>
-            {model.model_name}
+            {model.display_name ?? model.model_name}
           </span>
           {props.discountLabel && (
             <span className='shrink-0 rounded bg-emerald-500/10 px-1 py-0.5 text-[11px] font-bold text-emerald-500 dark:text-emerald-400'>

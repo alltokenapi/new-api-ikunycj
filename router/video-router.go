@@ -1,6 +1,7 @@
 package router
 
 import (
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/controller"
 	"github.com/QuantumNous/new-api/middleware"
 
@@ -8,6 +9,23 @@ import (
 )
 
 func SetVideoRouter(router *gin.Engine) {
+	ark := router.Group(constant.ArkVideoTaskPath)
+	ark.Use(middleware.RouteTag("relay"), middleware.TokenAuth())
+	ark.POST("", middleware.NormalizeArkVideoSubmit, middleware.Distribute(), controller.RelayTask)
+	ark.GET("/:task_id", middleware.Distribute(), controller.ArkSeedanceTaskFetch)
+
+	library := router.Group("/v1/assets", middleware.RouteTag("relay"), middleware.TokenAuth())
+	library.POST("", controller.SeedanceLibrary)
+	library.GET("", controller.SeedanceLibrary)
+	library.GET("/:asset_id", controller.SeedanceLibrary)
+	library.DELETE("/:asset_id", controller.SeedanceLibrary)
+	router.POST("/ark/assets", middleware.RouteTag("relay"), middleware.TokenAuth(), controller.ArkSeedanceLibrary)
+
+	queue := router.Group(constant.ModelinkQueuePrefix)
+	queue.Use(middleware.RouteTag("relay"), middleware.TokenAuth(), middleware.Distribute())
+	queue.POST("/*queue_path", controller.RelayTask)
+	queue.GET("/*queue_path", controller.ModelinkTaskFetch)
+
 	// Video proxy: accepts either session auth (dashboard) or token auth (API clients)
 	videoProxyRouter := router.Group("/v1")
 	videoProxyRouter.Use(middleware.RouteTag("relay"))

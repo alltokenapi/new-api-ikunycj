@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -74,6 +77,9 @@ type responseTask struct {
 	Content struct {
 		VideoURL string `json:"video_url"`
 	} `json:"content"`
+	Output struct {
+		VideoURL string `json:"video_url"`
+	} `json:"output"`
 	Seed            int    `json:"seed"`
 	Resolution      string `json:"resolution"`
 	Duration        int    `json:"duration"`
@@ -111,7 +117,10 @@ type TaskAdaptor struct {
 
 func (a *TaskAdaptor) Init(info *relaycommon.RelayInfo) {
 	a.ChannelType = info.ChannelType
-	a.baseURL = info.ChannelBaseUrl
+	a.baseURL = strings.TrimRight(info.ChannelBaseUrl, "/")
+	if a.baseURL == "" && a.ChannelType == constant.ChannelTypeBytePlusVideo {
+		a.baseURL = constant.ChannelBaseURLs[constant.ChannelTypeBytePlusVideo]
+	}
 	a.apiKey = info.ApiKey
 }
 
@@ -123,7 +132,15 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 
 // BuildRequestURL constructs the upstream URL.
 func (a *TaskAdaptor) BuildRequestURL(_ *relaycommon.RelayInfo) (string, error) {
-	return fmt.Sprintf("%s/api/v3/contents/generations/tasks", a.baseURL), nil
+	return arkTaskURL(a.baseURL), nil
+}
+
+func arkTaskURL(baseURL string) string {
+	baseURL = strings.TrimSuffix(strings.TrimRight(baseURL, "/"), "/api/v3")
+	if constant.IsRavenzoneVideoResource(constant.ChannelTypeDoubaoVideo, baseURL) {
+		baseURL = strings.TrimSuffix(baseURL, "/v1") + "/v1"
+	}
+	return baseURL + "/api/v3/contents/generations/tasks"
 }
 
 // BuildRequestHeader sets required headers.
@@ -136,6 +153,10 @@ func (a *TaskAdaptor) BuildRequestHeader(_ *gin.Context, req *http.Request, _ *r
 
 // EstimateBilling 根据请求 metadata 中的输出分辨率与是否包含视频输入，返回相对基准价的计费 OtherRatio。
 func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInfo) map[string]float64 {
+	if a.ChannelType == constant.ChannelTypeBytePlusVideo {
+		// The two regions have independent administrator-configured prices.
+		return nil
+	}
 	req, err := relaycommon.GetTaskRequest(c)
 	if err != nil {
 		return nil
@@ -194,6 +215,32 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 	} else {
 		info.UpstreamModelName = body.Model
 	}
+	managed, err := ResolveLibraryMedia(c.Request.Context(), info.UserId, body.Content)
+	if err != nil {
+		return nil, err
+	}
+	assetPoolSupported := a.ChannelType == constant.ChannelTypeBytePlusVideo ||
+		constant.IsRavenzoneVideoResource(a.ChannelType, a.baseURL) ||
+		(isVolcengineAssetResource(a.baseURL) && os.Getenv("VOLCENGINE_ASSET_POOLS_FILE") != "")
+	if managed && !assetPoolSupported {
+		return nil, &AssetDispatchError{http.StatusBadRequest, "asset_pool_not_configured_for_endpoint"}
+	}
+	if assetPoolSupported {
+		var automatic *bool
+		if raw, specified := req.Metadata["auto_create_assets"]; specified {
+			enabled, ok := raw.(bool)
+			if !ok {
+				return nil, &AssetDispatchError{http.StatusBadRequest, "invalid_auto_create_assets"}
+			}
+			automatic = &enabled
+		}
+		if managed {
+			automatic = &managed
+		}
+		if err := dispatchSeedanceAssets(c.Request.Context(), info, body, automatic); err != nil {
+			return nil, err
+		}
+	}
 	data, err := common.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -227,14 +274,19 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 		return
 	}
 
+	if c.Request.URL.Path != constant.ArkVideoTaskPath && !constant.IsRavenzoneVideoResource(a.ChannelType, a.baseURL) {
+		WriteSubmitted(c, info)
+	}
+	return dResp.ID, responseBody, nil
+}
+
+func WriteSubmitted(c *gin.Context, info *relaycommon.RelayInfo) {
 	ov := dto.NewOpenAIVideo()
 	ov.ID = info.PublicTaskID
 	ov.TaskID = info.PublicTaskID
 	ov.CreatedAt = time.Now().Unix()
 	ov.Model = info.OriginModelName
-
 	c.JSON(http.StatusOK, ov)
-	return dResp.ID, responseBody, nil
 }
 
 // FetchTask fetch task status
@@ -244,7 +296,7 @@ func (a *TaskAdaptor) FetchTask(baseUrl, key string, body map[string]any, proxy 
 		return nil, fmt.Errorf("invalid task_id")
 	}
 
-	uri := fmt.Sprintf("%s/api/v3/contents/generations/tasks/%s", baseUrl, taskID)
+	uri := arkTaskURL(baseUrl) + "/" + url.PathEscape(taskID)
 
 	req, err := http.NewRequest(http.MethodGet, uri, nil)
 	if err != nil {
@@ -259,7 +311,13 @@ func (a *TaskAdaptor) FetchTask(baseUrl, key string, body map[string]any, proxy 
 	if err != nil {
 		return nil, fmt.Errorf("new proxy http client failed: %w", err)
 	}
-	return client.Do(req)
+	resp, err := client.Do(req)
+	if err == nil && constant.IsRavenzoneVideoResource(constant.ChannelTypeDoubaoVideo, baseUrl) && resp.StatusCode != http.StatusOK {
+		defer resp.Body.Close()
+		// A gateway error does not confirm the task's state.
+		return nil, fmt.Errorf("upstream video status query returned HTTP %d", resp.StatusCode)
+	}
+	return resp, err
 }
 
 func (a *TaskAdaptor) GetModelList() []string {
@@ -295,6 +353,8 @@ func (a *TaskAdaptor) convertToRequestPayload(req *relaycommon.TaskSubmitReq) (*
 
 	if sec, _ := strconv.Atoi(req.Seconds); sec > 0 {
 		r.Duration = lo.ToPtr(dto.IntValue(sec))
+	} else if (a.ChannelType == constant.ChannelTypeBytePlusVideo || constant.IsRavenzoneVideoResource(a.ChannelType, a.baseURL)) && r.Duration == nil && req.Duration != 0 {
+		r.Duration = lo.ToPtr(dto.IntValue(req.Duration))
 	}
 
 	r.Content = lo.Reject(r.Content, func(c ContentItem, _ int) bool { return c.Type == "text" })
@@ -327,11 +387,11 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 	case "succeeded":
 		taskResult.Status = model.TaskStatusSuccess
 		taskResult.Progress = "100%"
-		taskResult.Url = resTask.Content.VideoURL
+		taskResult.Url = resTask.videoURL()
 		// 解析 usage 信息用于按倍率计费
 		taskResult.CompletionTokens = resTask.Usage.CompletionTokens
 		taskResult.TotalTokens = resTask.Usage.TotalTokens
-	case "failed":
+	case "failed", "cancelled", "canceled":
 		taskResult.Status = model.TaskStatusFailure
 		taskResult.Progress = "100%"
 		taskResult.Reason = resTask.Error.Message
@@ -342,6 +402,13 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 	}
 
 	return &taskResult, nil
+}
+
+func (r responseTask) videoURL() string {
+	if r.Content.VideoURL != "" {
+		return r.Content.VideoURL
+	}
+	return r.Output.VideoURL
 }
 
 func (a *TaskAdaptor) ConvertToOpenAIVideo(originTask *model.Task) ([]byte, error) {
@@ -355,7 +422,7 @@ func (a *TaskAdaptor) ConvertToOpenAIVideo(originTask *model.Task) ([]byte, erro
 	openAIVideo.TaskID = originTask.TaskID
 	openAIVideo.Status = originTask.Status.ToVideoStatus()
 	openAIVideo.SetProgressStr(originTask.Progress)
-	openAIVideo.SetMetadata("url", dResp.Content.VideoURL)
+	openAIVideo.SetMetadata("url", dResp.videoURL())
 	openAIVideo.CreatedAt = originTask.CreatedAt
 	openAIVideo.CompletedAt = originTask.UpdatedAt
 	openAIVideo.Model = originTask.Properties.OriginModelName

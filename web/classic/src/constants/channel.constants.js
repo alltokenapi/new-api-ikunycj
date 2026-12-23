@@ -189,6 +189,16 @@ export const CHANNEL_OPTIONS = [
     color: 'blue',
     label: 'ChatGPT Subscription (Codex)',
   },
+  {
+    value: 59,
+    color: 'blue',
+    label: 'Modelink',
+  },
+  {
+    value: 60,
+    color: 'blue',
+    label: 'BytePlus ModelArk',
+  },
 ];
 
 // Channel types that support upstream model list fetching in UI.

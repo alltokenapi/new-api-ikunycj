@@ -77,6 +77,8 @@ export const CHANNEL_TYPES = {
   56: 'Replicate',
   57: 'ChatGPT Subscription (Codex)',
   58: 'Advanced Custom',
+  59: 'Modelink',
+  60: 'BytePlus ModelArk',
 } as const
 
 const CHANNEL_TYPE_DISPLAY_ORDER: number[] = [

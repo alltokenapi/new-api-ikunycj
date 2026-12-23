@@ -15,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relay/channel/task/modelink"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -169,11 +170,9 @@ func Distribute() func(c *gin.Context) {
 	}
 }
 
-// channelSupportsRequestPath reports whether a channel can serve the request path.
-// Only Advanced Custom (type 58) channels are path-checked; all other channel types
-// always pass. A type-58 channel is usable only when one of its routes matches.
+// Checks task-only and Advanced Custom channels during affinity selection.
 func channelSupportsRequestPath(channel *model.Channel, requestPath string, requestModel string) bool {
-	if channel == nil {
+	if channel == nil || !constant.ChannelSupportsTaskPath(channel.Type, requestPath) {
 		return false
 	}
 	if channel.Type != constant.ChannelTypeAdvancedCustom {
@@ -292,6 +291,33 @@ func getModelRequest(c *gin.Context) (*ModelRequest, bool, error) {
 		}
 		c.Set("platform", string(constant.TaskPlatformSuno))
 		c.Set("relay_mode", relayMode)
+	} else if c.FullPath() == constant.ArkVideoTaskPath || c.FullPath() == constant.ArkVideoTaskPath+"/:task_id" {
+		if c.Request.Method == http.MethodPost {
+			req, err := getModelFromRequest(c)
+			if err != nil {
+				return nil, false, err
+			}
+			modelRequest.Model = req.Model
+			c.Set("relay_mode", relayconstant.RelayModeVideoSubmit)
+		} else {
+			shouldSelectChannel = false
+			modelRequest.Model = getTaskOriginModelName(c)
+		}
+	} else if c.FullPath() == constant.ModelinkQueuePrefix+"/*queue_path" {
+		if c.Request.Method == http.MethodPost {
+			name, _, ok := modelink.Submission(c.Param("queue_path"))
+			if !ok {
+				return nil, false, errors.New("unsupported Modelink queue path")
+			}
+			modelRequest.Model = name
+			c.Set("relay_mode", relayconstant.RelayModeVideoSubmit)
+		} else {
+			_, tail, _ := strings.Cut(c.Param("queue_path"), "/requests/")
+			id := strings.TrimSuffix(tail, "/status")
+			c.Params = append(c.Params, gin.Param{Key: "task_id", Value: id})
+			shouldSelectChannel = false
+			modelRequest.Model = getTaskOriginModelName(c)
+		}
 	} else if strings.Contains(c.Request.URL.Path, "/v1/videos/") && strings.HasSuffix(c.Request.URL.Path, "/remix") {
 		relayMode := relayconstant.RelayModeVideoSubmit
 		c.Set("relay_mode", relayMode)

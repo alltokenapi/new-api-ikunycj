@@ -106,7 +106,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
           </div>
           <div className='min-w-0'>
             <h3 className='text-foreground truncate font-mono text-[15px] leading-tight font-bold'>
-              {props.model.model_name}
+              {props.model.display_name ?? props.model.model_name}
             </h3>
           </div>
         </div>

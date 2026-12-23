@@ -1,5 +1,10 @@
 package constant
 
+import (
+	"net/url"
+	"strings"
+)
+
 const (
 	ChannelTypeUnknown        = 0
 	ChannelTypeOpenAI         = 1
@@ -56,9 +61,52 @@ const (
 	ChannelTypeReplicate      = 56
 	ChannelTypeCodex          = 57
 	ChannelTypeAdvancedCustom = 58
+	ChannelTypeModelink       = 59
+	ChannelTypeBytePlusVideo  = 60
 	ChannelTypeDummy          // this one is only for count, do not add any channel after this
 
 )
+
+const ModelinkQueuePrefix = "/modelink/queue"
+const ArkVideoTaskPath = "/api/v3/contents/generations/tasks"
+
+func IsRavenzoneVideoResource(channelType int, baseURL string) bool {
+	if channelType != ChannelTypeDoubaoVideo && channelType != ChannelTypeVolcEngine {
+		return false
+	}
+	u, err := url.Parse(strings.TrimSpace(baseURL))
+	return err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, "api.ravenzone.cn") && u.User == nil
+}
+
+func ChannelSupportsTaskPath(channelType int, path string) bool {
+	if path == "" {
+		return true
+	}
+	if strings.HasPrefix(path, ModelinkQueuePrefix+"/") {
+		return channelType == ChannelTypeModelink
+	}
+	if path == ArkVideoTaskPath {
+		return IsSeedanceTaskChannel(channelType)
+	}
+	if channelType == ChannelTypeBytePlusVideo || channelType == ChannelTypeModelink {
+		return IsVideoTaskSubmissionPath(path)
+	}
+	return true
+}
+
+func IsVideoTaskSubmissionPath(path string) bool {
+	return path == "/v1/videos" || path == "/v1/video/generations" || path == ArkVideoTaskPath
+}
+
+func IsSeedanceModelName(name string) bool {
+	return strings.HasPrefix(name, "doubao-seedance-") || strings.HasPrefix(name, "dreamina-seedance-") ||
+		strings.HasPrefix(name, "seedance-1-0-")
+}
+
+func IsSeedanceTaskChannel(channelType int) bool {
+	return channelType == ChannelTypeDoubaoVideo || channelType == ChannelTypeVolcEngine ||
+		channelType == ChannelTypeBytePlusVideo || channelType == ChannelTypeModelink
+}
 
 var ChannelBaseURLs = []string{
 	"",                                    // 0
@@ -120,6 +168,8 @@ var ChannelBaseURLs = []string{
 	"https://api.replicate.com",                 //56
 	"https://chatgpt.com",                       //57
 	"",                                          //58
+	"https://api.modelink.ai",                   //59
+	"https://ark.ap-southeast.bytepluses.com", //60
 }
 
 var ChannelTypeNames = map[int]string{
@@ -178,6 +228,8 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeReplicate:      "Replicate",
 	ChannelTypeCodex:          "ChatGPT Subscription (Codex)",
 	ChannelTypeAdvancedCustom: "Advanced Custom",
+	ChannelTypeModelink:       "Modelink",
+	ChannelTypeBytePlusVideo:  "BytePlus ModelArk",
 }
 
 func GetChannelTypeName(channelType int) string {

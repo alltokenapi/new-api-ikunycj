@@ -93,7 +93,7 @@ export function FeaturedModelCard(props: FeaturedModelCardProps) {
       <div>
         <div className='flex items-start justify-between gap-2'>
           <h3 className='truncate text-lg font-bold tracking-tight'>
-            {model.model_name}
+            {model.display_name ?? model.model_name}
           </h3>
           {props.discountLabel && (
             <span className='shrink-0 rounded-md bg-emerald-400/20 px-1.5 py-0.5 text-[11px] font-bold text-emerald-300'>

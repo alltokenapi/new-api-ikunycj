@@ -144,6 +144,18 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
       models: 'Models exposed by this channel',
     },
   },
+  59: {
+    id: 59,
+    name: CHANNEL_TYPES[59],
+    icon: 'newapi',
+    defaultBaseUrl: 'https://api.modelink.ai',
+  },
+  60: {
+    id: 60,
+    name: CHANNEL_TYPES[60],
+    icon: 'newapi',
+    defaultBaseUrl: 'https://ark.ap-southeast.bytepluses.com',
+  },
 }
 
 /**
