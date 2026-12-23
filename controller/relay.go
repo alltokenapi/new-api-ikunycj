@@ -18,6 +18,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relay"
+	"github.com/QuantumNous/new-api/relay/channel/task/doubao"
 	"github.com/QuantumNous/new-api/relay/channel/task/modelink"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
@@ -576,7 +577,8 @@ func RelayTask(c *gin.Context) {
 		}
 
 		// A transport or upstream server error can occur after a queue accepted the job.
-		if (channel.Type == constant.ChannelTypeModelink || channel.Type == constant.ChannelTypeBytePlusVideo) && taskErr.StatusCode >= http.StatusInternalServerError {
+		if (channel.Type == constant.ChannelTypeModelink || channel.Type == constant.ChannelTypeBytePlusVideo ||
+			constant.IsRavenzoneVideoResource(channel.Type, channel.GetBaseURL())) && taskErr.StatusCode >= http.StatusInternalServerError {
 			break
 		}
 		if !shouldRetryTaskRelay(c, channel.Id, taskErr, common.RetryTimes-retryParam.GetRetry()) {
@@ -593,7 +595,9 @@ func RelayTask(c *gin.Context) {
 	// ── 成功：结算 + 日志 + 插入任务 ──
 	if taskErr == nil {
 		isModelink := result.Platform == constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeModelink))
-		if !isModelink {
+		isRavenzone := constant.IsRavenzoneVideoResource(relayInfo.ChannelType, relayInfo.ChannelBaseUrl)
+		storeBeforeReply := isModelink || isRavenzone
+		if !storeBeforeReply {
 			settleAndLogTask(c, relayInfo, result.Quota)
 		}
 
@@ -616,12 +620,16 @@ func RelayTask(c *gin.Context) {
 		task.Action = relayInfo.Action
 		if insertErr := task.Insert(); insertErr != nil {
 			common.SysError("insert task error: " + insertErr.Error())
-			if isModelink {
+			if storeBeforeReply {
 				taskErr = service.TaskErrorWrapperLocal(errors.New("could not store the upstream task"), "task_insert_failed", http.StatusInternalServerError)
 			}
-		} else if isModelink {
+		} else if storeBeforeReply {
 			settleAndLogTask(c, relayInfo, result.Quota)
-			modelink.WriteSubmitted(c, task)
+			if isModelink {
+				modelink.WriteSubmitted(c, task)
+			} else {
+				doubao.WriteSubmitted(c, relayInfo)
+			}
 		}
 	}
 

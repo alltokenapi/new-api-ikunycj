@@ -44,3 +44,26 @@
 - Modelink 两地的首帧和参考视频队列支持传 `auto_create_assets: true`，由上游登记并清理临时素材。长期复用走对应区域的素材组，使用同一项目和匹配的任务渠道。
 
 官方参考：[BytePlus 创建素材](https://docs.byteplus.com/en/docs/modelark/create-asset-api)、[BytePlus 创建视频任务](https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api?redirect=1)、[Modelink 临时素材](https://docs.modelink.ai/models-capabilities/seedance-auto-create-assets)。
+
+## Ravenzone 火山资源
+
+在后台新建一个**豆包视频**渠道，Base URL 填 `https://api.ravenzone.cn`（也接受原配置中的 `/v1/`），渠道密钥填 Team 下的推理 API Key。模型使用对应的公开 `doubao-seedance-*` ID，加入客户自己的分组。客户端继续提交 `POST /v1/videos` 并用返回的本地任务 ID 查询。网关将请求发往火山兼容路径 `/v1/api/v3/contents/generations/tasks`。
+
+素材库使用同一渠道的 Bearer API Key。运营配置前，通过素材库的 `ListAssetGroups` 确认该 Key 已有的素材组；需要独立上游素材库的客户使用单独的 Team Key 和渠道。把下面的资源池配置存入服务端文件，并用 `RAVENZONE_ASSET_POOLS_FILE` 指定路径。外层键为渠道 ID，内层键为客户分组。该渠道使用模型名作为 `inference_endpoints` 条目。
+
+```json
+{
+  "36": {
+    "customer-cn": {
+      "project_name": "default",
+      "asset_group_id": "group-example",
+      "inference_endpoints": ["doubao-seedance-2-5-260628"],
+      "source_hosts": ["media.example.com"]
+    }
+  }
+}
+```
+
+网关向 `https://assets.ravenzone.cn/` 提交素材、等待 `Active` 并复用登记结果。真人分组按该资源的活体认证流程授权后使用。切换资源时创建新渠道，并为目标分组更新资源配置，保留原渠道供在途任务查询。
+
+参考：[视频提交](https://video-gen-api.apifox.cn/524547956e0)、[素材创建](https://video-gen-api.apifox.cn/523962047e0)、[查询素材分组](https://video-gen-api.apifox.cn/523962043e0)。

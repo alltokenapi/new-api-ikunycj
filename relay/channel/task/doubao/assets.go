@@ -16,12 +16,13 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/byteplus-sdk/byteplus-go-sdk-v2/byteplus/base"
 )
 
-type bytePlusPool struct {
+type seedanceAssetPool struct {
 	ProjectName   string   `json:"project_name"`
 	AssetGroupID  string   `json:"asset_group_id"`
 	CredentialEnv string   `json:"credential_env_prefix"`
@@ -36,16 +37,21 @@ type AssetDispatchError struct {
 
 func (e *AssetDispatchError) Error() string { return e.Code }
 
-type bytePlusAsset struct {
+type seedanceAsset struct {
 	ID     string `json:"Id"`
 	Status string `json:"Status"`
 }
 
-func dispatchBytePlusAssets(ctx context.Context, info *relaycommon.RelayInfo, payload *requestPayload, requested *bool) error {
-	var pool bytePlusPool
-	if path := os.Getenv("BYTEPLUS_ASSET_POOLS_FILE"); path != "" {
+func dispatchSeedanceAssets(ctx context.Context, info *relaycommon.RelayInfo, payload *requestPayload, requested *bool) error {
+	var pool seedanceAssetPool
+	ravenzone := constant.IsRavenzoneVideoResource(info.ChannelType, info.ChannelBaseUrl)
+	poolEnv := "BYTEPLUS_ASSET_POOLS_FILE"
+	if ravenzone {
+		poolEnv = "RAVENZONE_ASSET_POOLS_FILE"
+	}
+	if path := os.Getenv(poolEnv); path != "" {
 		data, err := os.ReadFile(path)
-		var pools map[string]map[string]bytePlusPool
+		var pools map[string]map[string]seedanceAssetPool
 		if err != nil || common.Unmarshal(data, &pools) != nil {
 			return &AssetDispatchError{http.StatusServiceUnavailable, "asset_pool_unavailable"}
 		}
@@ -76,8 +82,8 @@ func dispatchBytePlusAssets(ctx context.Context, info *relaycommon.RelayInfo, pa
 			if !strings.EqualFold(uri.Scheme, "https") || uri.User != nil || uri.Hostname() == "" {
 				return &AssetDispatchError{http.StatusBadRequest, "asset_source_must_be_https"}
 			}
-			if pool.AssetGroupID == "" || pool.ProjectName == "" || pool.CredentialEnv == "" ||
-				!strings.HasPrefix(payload.Model, "ep-") || !slices.Contains(pool.Endpoints, payload.Model) {
+			if pool.AssetGroupID == "" || pool.ProjectName == "" || !slices.Contains(pool.Endpoints, payload.Model) ||
+				(!ravenzone && (pool.CredentialEnv == "" || !strings.HasPrefix(payload.Model, "ep-"))) {
 				return &AssetDispatchError{http.StatusBadRequest, "asset_pool_not_configured_for_endpoint"}
 			}
 			if (uri.Port() != "" && uri.Port() != "443") || !slices.Contains(pool.SourceHosts, strings.ToLower(uri.Hostname())) {
@@ -100,7 +106,18 @@ func dispatchBytePlusAssets(ctx context.Context, info *relaycommon.RelayInfo, pa
 		Region:          "ap-southeast-1",
 		Service:         "ark",
 	}
-	if credentials.AccessKeyID == "" || credentials.SecretAccessKey == "" {
+	assetURL := "https://ark.ap-southeast-1.byteplusapi.com/"
+	sign := credentials.Sign
+	if ravenzone {
+		if strings.TrimSpace(info.ApiKey) == "" {
+			return &AssetDispatchError{http.StatusServiceUnavailable, "asset_pool_unavailable"}
+		}
+		assetURL = "https://assets.ravenzone.cn/"
+		sign = func(req *http.Request) *http.Request {
+			req.Header.Set("Authorization", "Bearer "+info.ApiKey)
+			return req
+		}
+	} else if credentials.AccessKeyID == "" || credentials.SecretAccessKey == "" {
 		return &AssetDispatchError{http.StatusServiceUnavailable, "asset_pool_unavailable"}
 	}
 
@@ -108,7 +125,11 @@ func dispatchBytePlusAssets(ctx context.Context, info *relaycommon.RelayInfo, pa
 	defer cancel()
 	for i := range sources {
 		item := &sources[i]
-		identity, err := common.Marshal([]any{info.UserId, info.ChannelId, info.UsingGroup, pool.ProjectName, pool.AssetGroupID, item.kind, item.media.URL})
+		scope := []any{info.UserId, info.ChannelId, info.UsingGroup, pool.ProjectName, pool.AssetGroupID, item.kind, item.media.URL}
+		if ravenzone {
+			scope = append(scope, assetURL)
+		}
+		identity, err := common.Marshal(scope)
 		if err != nil {
 			return &AssetDispatchError{http.StatusServiceUnavailable, "asset_pool_unavailable"}
 		}
@@ -120,7 +141,7 @@ func dispatchBytePlusAssets(ctx context.Context, info *relaycommon.RelayInfo, pa
 		}
 		item.id = asset.AssetID
 		if claimed {
-			created, err := callBytePlusAsset(ctx, credentials, "CreateAsset", map[string]string{
+			created, err := callSeedanceAsset(ctx, assetURL, sign, "CreateAsset", map[string]string{
 				"GroupId": pool.AssetGroupID, "ProjectName": pool.ProjectName, "AssetType": item.kind, "URL": item.media.URL,
 			})
 			if err != nil || !validArkAssetID(created.ID) {
@@ -150,7 +171,7 @@ func dispatchBytePlusAssets(ctx context.Context, info *relaycommon.RelayInfo, pa
 			if item.media == nil {
 				continue
 			}
-			asset, err := callBytePlusAsset(ctx, credentials, "GetAsset", map[string]string{"Id": item.id, "ProjectName": pool.ProjectName})
+			asset, err := callSeedanceAsset(ctx, assetURL, sign, "GetAsset", map[string]string{"Id": item.id, "ProjectName": pool.ProjectName})
 			switch {
 			case ctx.Err() != nil:
 				return &AssetDispatchError{http.StatusConflict, "asset_review_pending"}
@@ -184,34 +205,34 @@ func validArkAssetID(id string) bool {
 	}) < 0
 }
 
-var bytePlusAssetClient = &http.Client{
-	Timeout:       7 * time.Second,
+var seedanceAssetClient = &http.Client{
+	Timeout:       13 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-func callBytePlusAsset(ctx context.Context, credentials base.Credentials, action string, body map[string]string) (bytePlusAsset, error) {
+func callSeedanceAsset(ctx context.Context, endpoint string, authenticate func(*http.Request) *http.Request, action string, body map[string]string) (seedanceAsset, error) {
 	data, err := common.Marshal(body)
 	if err != nil {
-		return bytePlusAsset{}, err
+		return seedanceAsset{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://ark.ap-southeast-1.byteplusapi.com/?Action="+action+"&Version=2024-01-01", bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"?Action="+action+"&Version=2024-01-01", bytes.NewReader(data))
 	if err != nil {
-		return bytePlusAsset{}, err
+		return seedanceAsset{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := bytePlusAssetClient.Do(credentials.Sign(req))
+	resp, err := seedanceAssetClient.Do(authenticate(req))
 	if err != nil {
-		return bytePlusAsset{}, err
+		return seedanceAsset{}, err
 	}
 	defer resp.Body.Close()
 	var envelope struct {
-		Result           bytePlusAsset
+		Result           seedanceAsset
 		ResponseMetadata struct {
 			Error any
 		}
 	}
 	if resp.StatusCode != http.StatusOK || common.DecodeJson(io.LimitReader(resp.Body, 1<<20), &envelope) != nil || envelope.ResponseMetadata.Error != nil {
-		return bytePlusAsset{}, errors.New("asset API rejected the request")
+		return seedanceAsset{}, errors.New("asset API rejected the request")
 	}
 	return envelope.Result, nil
 }

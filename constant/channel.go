@@ -1,6 +1,9 @@
 package constant
 
-import "strings"
+import (
+	"net/url"
+	"strings"
+)
 
 const (
 	ChannelTypeUnknown        = 0
@@ -65,6 +68,14 @@ const (
 )
 
 const ModelinkQueuePrefix = "/modelink/queue"
+
+func IsRavenzoneVideoResource(channelType int, baseURL string) bool {
+	if channelType != ChannelTypeDoubaoVideo && channelType != ChannelTypeVolcEngine {
+		return false
+	}
+	u, err := url.Parse(strings.TrimSpace(baseURL))
+	return err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, "api.ravenzone.cn") && u.User == nil
+}
 
 func ChannelSupportsTaskPath(channelType int, path string) bool {
 	if path == "" {
