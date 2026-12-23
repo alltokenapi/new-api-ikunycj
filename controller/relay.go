@@ -6,7 +6,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,7 +17,6 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relay"
-	"github.com/QuantumNous/new-api/relay/channel/task/modelink"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -470,19 +468,6 @@ func RelayNotFound(c *gin.Context) {
 	})
 }
 
-func ModelinkTaskFetch(c *gin.Context) {
-	task, exists, err := model.GetByTaskId(c.GetInt("id"), c.Param("task_id"))
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": gin.H{"code": "task_lookup_failed"}})
-		return
-	}
-	if !exists || task.Platform != constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeModelink)) {
-		c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"code": "task_not_found"}})
-		return
-	}
-	modelink.WriteQuery(c, task)
-}
-
 func RelayTaskFetch(c *gin.Context) {
 	relayInfo, err := relaycommon.GenRelayInfo(c, types.RelayFormatTask, nil, nil)
 	if err != nil {
@@ -575,10 +560,6 @@ func RelayTask(c *gin.Context) {
 				types.NewOpenAIError(taskErr.Error, types.ErrorCodeBadResponseStatusCode, taskErr.StatusCode))
 		}
 
-		// A transport or upstream server error can occur after a queue accepted the job.
-		if channel.Type == constant.ChannelTypeModelink && taskErr.StatusCode >= http.StatusInternalServerError {
-			break
-		}
 		if !shouldRetryTaskRelay(c, channel.Id, taskErr, common.RetryTimes-retryParam.GetRetry()) {
 			break
 		}
@@ -592,10 +573,10 @@ func RelayTask(c *gin.Context) {
 
 	// ── 成功：结算 + 日志 + 插入任务 ──
 	if taskErr == nil {
-		isModelink := result.Platform == constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeModelink))
-		if !isModelink {
-			settleAndLogTask(c, relayInfo, result.Quota)
+		if settleErr := service.SettleBilling(c, relayInfo, result.Quota); settleErr != nil {
+			common.SysError("settle task billing error: " + settleErr.Error())
 		}
+		service.LogTaskConsumption(c, relayInfo)
 
 		task := model.InitTask(result.Platform, relayInfo)
 		task.PrivateData.UpstreamTaskID = result.UpstreamTaskID
@@ -616,25 +597,12 @@ func RelayTask(c *gin.Context) {
 		task.Action = relayInfo.Action
 		if insertErr := task.Insert(); insertErr != nil {
 			common.SysError("insert task error: " + insertErr.Error())
-			if isModelink {
-				taskErr = service.TaskErrorWrapperLocal(errors.New("could not store the upstream task"), "task_insert_failed", http.StatusInternalServerError)
-			}
-		} else if isModelink {
-			settleAndLogTask(c, relayInfo, result.Quota)
-			modelink.WriteSubmitted(c, task)
 		}
 	}
 
 	if taskErr != nil {
 		respondTaskError(c, taskErr)
 	}
-}
-
-func settleAndLogTask(c *gin.Context, info *relaycommon.RelayInfo, quota int) {
-	if err := service.SettleBilling(c, info, quota); err != nil {
-		common.SysError("settle task billing error: " + err.Error())
-	}
-	service.LogTaskConsumption(c, info)
 }
 
 // respondTaskError 统一输出 Task 错误响应（含 429 限流提示改写）

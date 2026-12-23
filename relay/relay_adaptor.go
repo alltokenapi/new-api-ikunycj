@@ -37,7 +37,6 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel/task/hailuo"
 	taskjimeng "github.com/QuantumNous/new-api/relay/channel/task/jimeng"
 	"github.com/QuantumNous/new-api/relay/channel/task/kling"
-	"github.com/QuantumNous/new-api/relay/channel/task/modelink"
 	tasksora "github.com/QuantumNous/new-api/relay/channel/task/sora"
 	"github.com/QuantumNous/new-api/relay/channel/task/suno"
 	taskvertex "github.com/QuantumNous/new-api/relay/channel/task/vertex"
@@ -145,8 +144,6 @@ func GetTaskAdaptor(platform constant.TaskPlatform) channel.TaskAdaptor {
 	}
 	if channelType, err := strconv.ParseInt(string(platform), 10, 64); err == nil {
 		switch channelType {
-		case constant.ChannelTypeModelink:
-			return &modelink.TaskAdaptor{}
 		case constant.ChannelTypeAli:
 			return &taskali.TaskAdaptor{}
 		case constant.ChannelTypeKling:

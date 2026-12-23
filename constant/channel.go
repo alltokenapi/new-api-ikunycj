@@ -1,7 +1,5 @@
 package constant
 
-import "strings"
-
 const (
 	ChannelTypeUnknown        = 0
 	ChannelTypeOpenAI         = 1
@@ -58,16 +56,9 @@ const (
 	ChannelTypeReplicate      = 56
 	ChannelTypeCodex          = 57
 	ChannelTypeAdvancedCustom = 58
-	ChannelTypeModelink       = 59
 	ChannelTypeDummy          // this one is only for count, do not add any channel after this
 
 )
-
-const ModelinkQueuePrefix = "/modelink/queue"
-
-func ChannelMatchesModelinkQueue(channelType int, path string) bool {
-	return (channelType == ChannelTypeModelink) == strings.HasPrefix(path, ModelinkQueuePrefix+"/")
-}
 
 var ChannelBaseURLs = []string{
 	"",                                    // 0
@@ -129,7 +120,6 @@ var ChannelBaseURLs = []string{
 	"https://api.replicate.com",                 //56
 	"https://chatgpt.com",                       //57
 	"",                                          //58
-	"https://api.modelink.ai",                   //59
 }
 
 var ChannelTypeNames = map[int]string{
@@ -188,7 +178,6 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeReplicate:      "Replicate",
 	ChannelTypeCodex:          "ChatGPT Subscription (Codex)",
 	ChannelTypeAdvancedCustom: "Advanced Custom",
-	ChannelTypeModelink:       "Modelink",
 }
 
 func GetChannelTypeName(channelType int) string {
