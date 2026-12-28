@@ -38,6 +38,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { FeaturedConfigDialog } from './components/featured-config-dialog'
 import { FeaturedModelCard } from './components/featured-model-card'
 import { ModelSquareCompactCard } from './components/model-square-compact-card'
+import { VideoCatalogCard } from './components/video-catalog-card'
 import {
   useFeaturedModels,
   useModelCategories,
@@ -46,6 +47,11 @@ import {
 import { getModelCategory, type ModelCategory } from './lib/model-category'
 import { getSeedanceDisplayName } from './lib/seedance-model'
 import { useModelSquareFilters } from './lib/use-model-square-filters'
+import {
+  getVideoCatalogEntry,
+  matchesVideoCatalogName,
+  videoCatalog,
+} from './lib/video-catalog'
 
 const TOKEN_UNIT: TokenUnit = 'M'
 
@@ -84,10 +90,15 @@ export function ModelSquare() {
     const catalog = new Map<string, PricingModel>()
     for (const model of pricingModels) {
       const name = model.model_name
-      if (name.startsWith('bytedance/seedance-') || name.startsWith('byteplus/seedance-')) {
+      if (
+        name.startsWith('bytedance/seedance-') ||
+        name.startsWith('byteplus/seedance-')
+      ) {
         continue
       }
-      const displayName = getSeedanceDisplayName(name)
+      const seedanceName = getSeedanceDisplayName(name)
+      const displayName =
+        getVideoCatalogEntry(seedanceName ?? name)?.name ?? seedanceName
       const key = displayName ?? name
       const current = catalog.get(key)
       if (current && current.model_name.localeCompare(name) <= 0) continue
@@ -114,7 +125,10 @@ export function ModelSquare() {
     )
     const result = new Set<PricingModel>()
     for (const name of featuredNames) {
-      const model = modelMap.get(getSeedanceDisplayName(name) ?? name)
+      const displayName = getSeedanceDisplayName(name) ?? name
+      const model = modelMap.get(
+        getVideoCatalogEntry(displayName)?.name ?? displayName
+      )
       if (model) result.add(model)
     }
     return result.size > 0 ? [...result] : models.slice(0, 3)
@@ -138,10 +152,35 @@ export function ModelSquare() {
     return groups
   }, [categories, featuredNameSet, models])
 
+  const unavailableVideos = useMemo(() => {
+    const available = new Set(
+      models.map((model) => model.display_name ?? model.model_name)
+    )
+    return videoCatalog.filter((entry) => !available.has(entry.name))
+  }, [models])
+  const matchingUnavailableVideos = !filters.showUnavailableVideos
+    ? []
+    : unavailableVideos.filter((entry) =>
+        matchesVideoCatalogName(entry.name, filters.searchInput)
+      )
+  const renderVideoCard = (model: PricingModel) => {
+    const entry = getVideoCatalogEntry(model.display_name ?? model.model_name)
+    return (
+      entry && (
+        <VideoCatalogCard
+          key={model.model_name}
+          entry={entry}
+          onClick={() => setSelectedModelName(model.model_name)}
+        />
+      )
+    )
+  }
+
   const selectedModel = useMemo(
     () =>
       selectedModelName
-        ? models.find((model) => model.model_name === selectedModelName) ?? null
+        ? (models.find((model) => model.model_name === selectedModelName) ??
+          null)
         : null,
     [models, selectedModelName]
   )
@@ -225,22 +264,27 @@ export function ModelSquare() {
           <div className='mx-auto w-full max-w-[1100px] space-y-6 py-4'>
             {featuredModels.length > 0 && (
               <div className='grid gap-3 md:grid-cols-3'>
-                {featuredModels.map((model) => (
-                  <FeaturedModelCard
-                    key={model.model_name}
-                    model={model}
-                    priceRate={priceRate}
-                    usdExchangeRate={usdExchangeRate}
-                    discountLabel={discounts[model.model_name]}
-                    onClick={() => setSelectedModelName(model.model_name)}
-                  />
-                ))}
+                {featuredModels.map(
+                  (model) =>
+                    renderVideoCard(model) || (
+                      <FeaturedModelCard
+                        key={model.model_name}
+                        model={model}
+                        priceRate={priceRate}
+                        usdExchangeRate={usdExchangeRate}
+                        discountLabel={discounts[model.model_name]}
+                        onClick={() => setSelectedModelName(model.model_name)}
+                      />
+                    )
+                )}
               </div>
             )}
 
             {MODEL_SECTIONS.map((section) => {
               const items = sectionModels[section.id]
-              if (items.length === 0) return null
+              const unavailable =
+                section.id === 'video' ? unavailableVideos : []
+              if (items.length === 0 && unavailable.length === 0) return null
               return (
                 <section key={section.id}>
                   <div className='mb-3 flex items-center gap-2'>
@@ -249,30 +293,30 @@ export function ModelSquare() {
                       {t(section.label)}
                     </h2>
                     <span className='bg-muted text-muted-foreground inline-flex size-4 items-center justify-center rounded-full text-[10px] font-medium'>
-                      {items.length}
+                      {items.length + unavailable.length}
                     </span>
                   </div>
                   <div className='grid gap-2.5 md:grid-cols-2 xl:grid-cols-3'>
-                    {items.map((model) => (
-                      <ModelSquareCompactCard
-                        key={model.model_name}
-                        model={model}
-                        discountLabel={discounts[model.model_name]}
-                        onClick={() => setSelectedModelName(model.model_name)}
-                      />
+                    {items.map(
+                      (model) =>
+                        renderVideoCard(model) || (
+                          <ModelSquareCompactCard
+                            key={model.model_name}
+                            model={model}
+                            discountLabel={discounts[model.model_name]}
+                            onClick={() =>
+                              setSelectedModelName(model.model_name)
+                            }
+                          />
+                        )
+                    )}
+                    {unavailable.map((entry) => (
+                      <VideoCatalogCard key={entry.name} entry={entry} />
                     ))}
                   </div>
                 </section>
               )
             })}
-
-            {!isLoading &&
-              featuredModels.length === 0 &&
-              models.length === 0 && (
-                <p className='text-muted-foreground py-16 text-center text-sm'>
-                  {t('No models found')}
-                </p>
-              )}
           </div>
         )}
 
@@ -302,7 +346,11 @@ export function ModelSquare() {
             <div className='min-w-0'>
               <div className='mb-3 flex flex-wrap items-center gap-3'>
                 <h2 className='text-base font-bold tracking-tight'>
-                  {t('Models {{count}}', { count: filters.filteredModels.length })}
+                  {t('Models {{count}}', {
+                    count:
+                      filters.filteredModels.length +
+                      matchingUnavailableVideos.length,
+                  })}
                 </h2>
                 <div className='relative w-full max-w-xs'>
                   <Search className='text-muted-foreground/60 pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2' />
@@ -316,21 +364,29 @@ export function ModelSquare() {
               </div>
 
               <div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'>
-                {filters.filteredModels.map((model) => (
-                  <ModelCard
-                    key={model.model_name}
-                    model={model}
-                    tokenUnit={TOKEN_UNIT}
-                    priceRate={priceRate}
-                    usdExchangeRate={usdExchangeRate}
-                    showOfficialPrice
-                    discountLabel={discounts[model.model_name]}
-                    onClick={() => setSelectedModelName(model.model_name)}
-                  />
+                {filters.filteredModels.map(
+                  (model) =>
+                    renderVideoCard(model) || (
+                      <ModelCard
+                        key={model.model_name}
+                        model={model}
+                        tokenUnit={TOKEN_UNIT}
+                        priceRate={priceRate}
+                        usdExchangeRate={usdExchangeRate}
+                        showOfficialPrice
+                        discountLabel={discounts[model.model_name]}
+                        onClick={() => setSelectedModelName(model.model_name)}
+                      />
+                    )
+                )}
+                {matchingUnavailableVideos.map((entry) => (
+                  <VideoCatalogCard key={entry.name} entry={entry} />
                 ))}
               </div>
 
-              {filters.filteredModels.length === 0 && (
+              {filters.filteredModels.length +
+                matchingUnavailableVideos.length ===
+                0 && (
                 <p className='text-muted-foreground py-16 text-center text-sm'>
                   {t('No models found')}
                 </p>

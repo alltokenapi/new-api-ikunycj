@@ -5181,6 +5181,14 @@
     "Zero retention": "Không lưu dữ liệu",
     "Zhipu": "Zhipu",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "CNY / 1M tokens": "CNY / triệu token",
+    "USD / 1M tokens": "USD / triệu token",
+    "USD / second": "USD / giây",
+    "Units / second": "Đơn vị / giây",
+    "No video input": "Không có video đầu vào",
+    "No audio or video input": "Không có video tham chiếu hoặc âm thanh gốc",
+    "With audio": "Có âm thanh",
+    "Video output": "Video đầu ra"
   }
 }

@@ -35,6 +35,8 @@ import {
 } from '@/features/pricing/lib'
 import type { PricingModel } from '@/features/pricing/types'
 
+import { matchesVideoCatalogName } from './video-catalog'
+
 type FilterValues = {
   vendor: string[]
   quotaType: string[]
@@ -77,12 +79,10 @@ function toggleValue(
 
 export function useModelSquareFilters(models: PricingModel[]) {
   const [searchInput, setSearchInput] = useState('')
-  const [draftFilters, setDraftFilters] = useState<FilterValues>(
-    createDefaultFilters
-  )
-  const [appliedFilters, setAppliedFilters] = useState<FilterValues>(
-    createDefaultFilters
-  )
+  const [draftFilters, setDraftFilters] =
+    useState<FilterValues>(createDefaultFilters)
+  const [appliedFilters, setAppliedFilters] =
+    useState<FilterValues>(createDefaultFilters)
 
   const toggleDraft = useCallback(
     (key: keyof FilterValues, value: string, allValue: string) => {
@@ -101,7 +101,13 @@ export function useModelSquareFilters(models: PricingModel[]) {
 
   const filteredModels = useMemo(() => {
     if (!models || models.length === 0) return []
-    let result = filterBySearch(models, searchInput)
+    const searchMatches = new Set(filterBySearch(models, searchInput))
+    let result = models.filter(
+      (model) =>
+        searchMatches.has(model) ||
+        (model.display_name &&
+          matchesVideoCatalogName(model.display_name, searchInput))
+    )
     for (const vendor of appliedFilters.vendor) {
       result = filterByVendor(result, vendor)
     }
@@ -155,8 +161,7 @@ export function useModelSquareFilters(models: PricingModel[]) {
       [toggleDraft]
     ),
     setEndpointTypeFilter: useCallback(
-      (value: string) =>
-        toggleDraft('endpointType', value, ENDPOINT_TYPES.ALL),
+      (value: string) => toggleDraft('endpointType', value, ENDPOINT_TYPES.ALL),
       [toggleDraft]
     ),
     setTagFilter: useCallback(
@@ -167,6 +172,13 @@ export function useModelSquareFilters(models: PricingModel[]) {
     hasPendingChanges,
     filteredModels,
     hasActiveFilters,
+    showUnavailableVideos:
+      appliedFilters.vendor.length === 0 &&
+      appliedFilters.quotaType.length === 0 &&
+      appliedFilters.tag.length === 0 &&
+      appliedFilters.endpointType.every(
+        (type) => type === ENDPOINT_TYPES.OPENAI_VIDEO
+      ),
     clearFilters,
     clearSearch,
     availableTags,

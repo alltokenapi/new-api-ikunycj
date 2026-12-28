@@ -5201,6 +5201,14 @@
     "© 2025 Your Company. All rights reserved.": "© 2025 您的公司。保留所有權利。",
     "、": "、",
     "，": "，",
-    "，and ": "，並"
+    "，and ": "，並",
+    "CNY / 1M tokens": "人民幣 / 百萬 Token",
+    "USD / 1M tokens": "美元 / 百萬 Token",
+    "USD / second": "美元 / 秒",
+    "Units / second": "計費單位 / 秒",
+    "No video input": "無影片輸入",
+    "No audio or video input": "無參考影片、無原生音訊",
+    "With audio": "有聲",
+    "Video output": "影片輸出"
   }
 }
