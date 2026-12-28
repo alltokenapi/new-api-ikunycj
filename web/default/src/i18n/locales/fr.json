@@ -5181,6 +5181,14 @@
     "Zero retention": "Aucune rétention",
     "Zhipu": "Zhipu",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "CNY / 1M tokens": "CNY / million de tokens",
+    "USD / 1M tokens": "USD / million de tokens",
+    "USD / second": "USD / seconde",
+    "Units / second": "Unités / seconde",
+    "No video input": "Sans vidéo en entrée",
+    "No audio or video input": "Sans vidéo de référence ni audio natif",
+    "With audio": "Avec audio",
+    "Video output": "Vidéo générée"
   }
 }

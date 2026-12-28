@@ -20,12 +20,14 @@ import { ENDPOINT_TYPES } from '@/features/pricing/constants'
 import { parseTags } from '@/features/pricing/lib'
 import type { PricingModel } from '@/features/pricing/types'
 
+import { getVideoCatalogEntry } from './video-catalog'
+
 export type ModelCategory = 'text' | 'image' | 'video'
 
 export const MODEL_CATEGORIES: ModelCategory[] = ['text', 'image', 'video']
 
 const VIDEO_NAME_PATTERN =
-  /sora|veo|kling|pika|video|wan-|hunyuanvideo|seedance|jimeng|hailuo|cogvideo|vidu|luma|runway|t2v|i2v|v2v|magi(?:-|\d|$)/i
+  /sora|veo|kling|pika|video|wan[-3]|hunyuanvideo|seedance|jimeng|hailuo|cogvideo|vidu|luma|runway|t2v|i2v|v2v|magi(?:-|\d|$)/i
 
 const IMAGE_NAME_PATTERN =
   /dall-?e|gpt-image|imagen|flux|midjourney|stable-diffusion|sdxl|seedream|kolors|nano-banana|text-to-image|image-generation/i
@@ -36,14 +38,14 @@ export function getModelCategory(
 ): ModelCategory {
   const override = overrides?.[model.model_name ?? '']
   if (override) return override
+  if (getVideoCatalogEntry(model.display_name ?? model.model_name))
+    return 'video'
 
   const endpoints = model.supported_endpoint_types ?? []
   if (endpoints.includes(ENDPOINT_TYPES.IMAGE_GENERATION)) return 'image'
   if (endpoints.includes(ENDPOINT_TYPES.OPENAI_VIDEO)) return 'video'
 
-  const tags = new Set(
-    parseTags(model.tags).map((tag) => tag.toLowerCase())
-  )
+  const tags = new Set(parseTags(model.tags).map((tag) => tag.toLowerCase()))
   if (tags.has('video')) return 'video'
   if (tags.has('image') || tags.has('image-generation')) return 'image'
 
