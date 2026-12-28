@@ -21,12 +21,7 @@ export function VideoCatalogCard(props: {
             {entry.name}
           </button>
         ) : (
-          <>
-            <h3 className='text-sm font-semibold'>{entry.name}</h3>
-            <span className='text-muted-foreground text-xs'>
-              {t('Not available')}
-            </span>
-          </>
+          <h3 className='text-sm font-semibold'>{entry.name}</h3>
         )}
       </div>
       <div className='flex flex-wrap items-baseline gap-x-2 gap-y-1'>
