@@ -100,12 +100,13 @@ func IsVideoTaskSubmissionPath(path string) bool {
 
 func IsSeedanceModelName(name string) bool {
 	return strings.HasPrefix(name, "doubao-seedance-") || strings.HasPrefix(name, "dreamina-seedance-") ||
-		strings.HasPrefix(name, "seedance-1-0-")
+		strings.HasPrefix(name, "seedance-1-0-") || strings.HasPrefix(name, "seedance-")
 }
 
 func IsSeedanceTaskChannel(channelType int) bool {
 	return channelType == ChannelTypeDoubaoVideo || channelType == ChannelTypeVolcEngine ||
-		channelType == ChannelTypeBytePlusVideo || channelType == ChannelTypeModelink
+		channelType == ChannelTypeBytePlusVideo || channelType == ChannelTypeModelink ||
+		channelType == ChannelTypeSora
 }
 
 var ChannelBaseURLs = []string{

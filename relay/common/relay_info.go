@@ -698,6 +698,7 @@ type TaskSubmitReq struct {
 	Seconds        string                 `json:"seconds,omitempty"`
 	InputReference string                 `json:"input_reference,omitempty"`
 	Metadata       map[string]interface{} `json:"metadata,omitempty"`
+	CallbackURL    string                 `json:"callback_url,omitempty"`
 }
 
 func (t *TaskSubmitReq) GetPrompt() string {

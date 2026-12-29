@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -588,7 +589,42 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	if shouldRefund {
 		RefundTaskQuota(ctx, task, task.FailReason)
 	}
+	if isDone && task.PrivateData.CallbackURL != "" && !task.PrivateData.CallbackSent {
+		if err := sendVideoTaskCallback(task); err != nil {
+			logger.LogWarn(ctx, fmt.Sprintf("video task callback failed for %s: %v", task.TaskID, err))
+		} else {
+			task.PrivateData.CallbackSent = true
+			if _, err := task.UpdateWithStatus(task.Status); err != nil {
+				logger.LogWarn(ctx, fmt.Sprintf("video task callback state update failed for %s: %v", task.TaskID, err))
+			}
+		}
+	}
 
+	return nil
+}
+
+func sendVideoTaskCallback(task *model.Task) error {
+	payload, err := common.Marshal(map[string]any{
+		"id": task.TaskID, "object": "video", "status": task.Status.ToVideoStatus(),
+		"model": task.Properties.OriginModelName, "video_url": task.GetResultURL(),
+		"error": task.FailReason,
+	})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequest(http.MethodPost, task.PrivateData.CallbackURL, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := GetSSRFProtectedHTTPClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("callback returned HTTP %d", resp.StatusCode)
+	}
 	return nil
 }
 

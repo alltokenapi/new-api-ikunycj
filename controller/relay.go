@@ -605,6 +605,9 @@ func RelayTask(c *gin.Context) {
 
 		task := model.InitTask(result.Platform, relayInfo)
 		task.PrivateData.UpstreamTaskID = result.UpstreamTaskID
+		if req, reqErr := relaycommon.GetTaskRequest(c); reqErr == nil {
+			task.PrivateData.CallbackURL = strings.TrimSpace(req.CallbackURL)
+		}
 		task.PrivateData.BillingSource = relayInfo.BillingSource
 		task.PrivateData.SubscriptionId = relayInfo.SubscriptionId
 		task.PrivateData.TokenId = relayInfo.TokenId
