@@ -1,41 +1,66 @@
 package model
 
 import (
-	"fmt"
+	"slices"
 	"strings"
-
 	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
+	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/types"
 )
 
+type PricingPluginVariant struct {
+	// Nil keeps the model's groups. An empty slice means no enabled binding.
+	EnableGroups         []string                             `json:"enable_groups,omitempty"`
+	PluginKey            string                               `json:"plugin_key"`
+	PluginName           string                               `json:"plugin_name"`
+	Icon                 string                               `json:"icon,omitempty"`
+	BillingExpr          string                               `json:"billing_expr"`
+	BillingMode          string                               `json:"billing_mode"`
+	BillingUsageSchema   map[string]jsplugin.UsageFieldSchema `json:"billing_usage_schema"`
+	BillingUsageExamples []jsplugin.UsageExample              `json:"billing_usage_examples,omitempty"`
+}
+
 type Pricing struct {
-	ModelName              string                  `json:"model_name"`
-	Description            string                  `json:"description,omitempty"`
-	Icon                   string                  `json:"icon,omitempty"`
-	Tags                   string                  `json:"tags,omitempty"`
-	VendorID               int                     `json:"vendor_id,omitempty"`
-	QuotaType              int                     `json:"quota_type"`
-	ModelRatio             float64                 `json:"model_ratio"`
-	ModelPrice             float64                 `json:"model_price"`
-	OwnerBy                string                  `json:"owner_by"`
-	CompletionRatio        float64                 `json:"completion_ratio"`
-	CacheRatio             *float64                `json:"cache_ratio,omitempty"`
-	CreateCacheRatio       *float64                `json:"create_cache_ratio,omitempty"`
-	ImageRatio             *float64                `json:"image_ratio,omitempty"`
-	AudioRatio             *float64                `json:"audio_ratio,omitempty"`
-	AudioCompletionRatio   *float64                `json:"audio_completion_ratio,omitempty"`
-	EnableGroup            []string                `json:"enable_groups"`
-	SupportedEndpointTypes []constant.EndpointType `json:"supported_endpoint_types"`
-	BillingMode            string                  `json:"billing_mode,omitempty"`
-	BillingExpr            string                  `json:"billing_expr,omitempty"`
-	PricingVersion         string                  `json:"pricing_version,omitempty"`
+	// Usage logs may refer to a provider that no longer offers a price.
+	BillingPluginUsageSchemas map[string]map[string]jsplugin.UsageFieldSchema `json:"billing_plugin_usage_schemas,omitempty"`
+
+	BillingPluginVariants  []PricingPluginVariant               `json:"billing_plugin_variants,omitempty"`
+	ModelName              string                               `json:"model_name"`
+	Description            string                               `json:"description,omitempty"`
+	Icon                   string                               `json:"icon,omitempty"`
+	Tags                   string                               `json:"tags,omitempty"`
+	VendorID               int                                  `json:"vendor_id,omitempty"`
+	QuotaType              int                                  `json:"quota_type"`
+	ModelRatio             float64                              `json:"model_ratio"`
+	ModelPrice             float64                              `json:"model_price"`
+	OwnerBy                string                               `json:"owner_by"`
+	CompletionRatio        float64                              `json:"completion_ratio"`
+	CacheRatio             *float64                             `json:"cache_ratio,omitempty"`
+	CreateCacheRatio       *float64                             `json:"create_cache_ratio,omitempty"`
+	ImageRatio             *float64                             `json:"image_ratio,omitempty"`
+	AudioRatio             *float64                             `json:"audio_ratio,omitempty"`
+	AudioCompletionRatio   *float64                             `json:"audio_completion_ratio,omitempty"`
+	EnableGroup            []string                             `json:"enable_groups"`
+	SupportedEndpointTypes []constant.EndpointType              `json:"supported_endpoint_types"`
+	BillingMode            string                               `json:"billing_mode,omitempty"`
+	BillingExpr            string                               `json:"billing_expr,omitempty"`
+	BillingUsageSchema     map[string]jsplugin.UsageFieldSchema `json:"billing_usage_schema,omitempty"`
+	BillingUsageExamples   []jsplugin.UsageExample              `json:"billing_usage_examples,omitempty"`
+	PricingVersion         string                               `json:"pricing_version,omitempty"`
+	// OrdinaryPricing reports that requests outside the plugin variants still
+	// pay the model-level price: chat requests to a plugin relaying the model,
+	// or requests to ordinary channels.
+	OrdinaryPricing       bool     `json:"ordinary_pricing,omitempty"`
+	OrdinaryPricingGroups []string `json:"ordinary_pricing_groups,omitempty"`
+	PriceUnavailable      bool     `json:"price_unavailable,omitempty"`
 }
 
 type PricingVendor struct {
@@ -108,13 +133,24 @@ func GetModelSupportEndpointTypes(model string) []constant.EndpointType {
 }
 
 func getPricingEndpointTypesForAbility(ability AbilityWithChannel, advancedCustomConfigs map[int]*dto.AdvancedCustomConfig) []constant.EndpointType {
-	if ability.ChannelType != constant.ChannelTypeAdvancedCustom {
+	if !pricingUsesRelayRoutes(ability.ChannelType) {
 		return common.GetEndpointTypesByChannelType(ability.ChannelType, ability.Model)
 	}
 	if config := advancedCustomConfigs[ability.ChannelId]; config != nil {
-		return config.SupportedEndpointTypesForModel(ability.Model)
+		endpoints := config.SupportedEndpointTypesForModel(ability.Model)
+		// A task plugin channel also serves the task models of its plugin,
+		// which its relay routes may leave out.
+		if len(endpoints) > 0 || ability.ChannelType == constant.ChannelTypeAdvancedCustom {
+			return endpoints
+		}
 	}
 	return common.GetEndpointTypesByChannelType(ability.ChannelType, ability.Model)
+}
+
+// pricingUsesRelayRoutes reports a channel type whose endpoints come from its
+// relay routes: Advanced Custom settings, or a task plugin's meta.relay.
+func pricingUsesRelayRoutes(channelType int) bool {
+	return channelType == constant.ChannelTypeAdvancedCustom || channelType == constant.ChannelTypeTaskPlugin
 }
 
 // loadPricingAdvancedCustomConfigs runs inside updatePricing while
@@ -129,7 +165,7 @@ func loadPricingAdvancedCustomConfigs(enableAbilities []AbilityWithChannel) map[
 	channelIDs := make([]int, 0)
 	seen := make(map[int]struct{})
 	for _, ability := range enableAbilities {
-		if ability.ChannelType != constant.ChannelTypeAdvancedCustom {
+		if !pricingUsesRelayRoutes(ability.ChannelType) {
 			continue
 		}
 		if _, exists := seen[ability.ChannelId]; exists {
@@ -149,6 +185,10 @@ func loadPricingAdvancedCustomConfigs(enableAbilities []AbilityWithChannel) map[
 		for _, channelID := range channelIDs {
 			if config := channel2advancedCustomConfig[channelID]; config != nil {
 				configs[channelID] = config
+			} else if channel := channelsIDM[channelID]; channel != nil {
+				if config := channelRelayConfig(channel); config != nil {
+					configs[channelID] = config
+				}
 			}
 		}
 		return configs
@@ -157,7 +197,11 @@ func loadPricingAdvancedCustomConfigs(enableAbilities []AbilityWithChannel) map[
 	for _, channelID := range channelIDs {
 		channel, err := CacheGetChannel(channelID)
 		if err != nil {
-			common.SysLog(fmt.Sprintf("load advanced custom channel settings error: channel_id=%d, error=%v", channelID, err))
+			common.SysLog(common.LogText("load advanced custom channel settings error: channel_id=%d, error=%v", channelID, err))
+			continue
+		}
+		if config := channelRelayConfig(channel); config != nil {
+			configs[channelID] = config
 			continue
 		}
 		if channel.Type != constant.ChannelTypeAdvancedCustom {
@@ -181,60 +225,17 @@ func updatePricing() {
 	//modelRatios := common.GetModelRatios()
 	enableAbilities, err := GetAllEnableAbilityWithChannels()
 	if err != nil {
-		common.SysLog(fmt.Sprintf("GetAllEnableAbilityWithChannels error: %v", err))
+		common.SysLog(common.LogText("GetAllEnableAbilityWithChannels error: %v", err))
 		return
 	}
 	// 预加载模型元数据与供应商一次，避免循环查询
 	var allMeta []Model
 	_ = DB.Find(&allMeta).Error
-	metaMap := make(map[string]*Model)
-	prefixList := make([]*Model, 0)
-	suffixList := make([]*Model, 0)
-	containsList := make([]*Model, 0)
-	for i := range allMeta {
-		m := &allMeta[i]
-		if m.NameRule == NameRuleExact {
-			metaMap[m.ModelName] = m
-		} else {
-			switch m.NameRule {
-			case NameRulePrefix:
-				prefixList = append(prefixList, m)
-			case NameRuleSuffix:
-				suffixList = append(suffixList, m)
-			case NameRuleContains:
-				containsList = append(containsList, m)
-			}
-		}
+	names := make([]string, 0, len(enableAbilities))
+	for _, ability := range enableAbilities {
+		names = append(names, ability.Model)
 	}
-
-	// 将非精确规则模型匹配到 metaMap
-	for _, m := range prefixList {
-		for _, pricingModel := range enableAbilities {
-			if strings.HasPrefix(pricingModel.Model, m.ModelName) {
-				if _, exists := metaMap[pricingModel.Model]; !exists {
-					metaMap[pricingModel.Model] = m
-				}
-			}
-		}
-	}
-	for _, m := range suffixList {
-		for _, pricingModel := range enableAbilities {
-			if strings.HasSuffix(pricingModel.Model, m.ModelName) {
-				if _, exists := metaMap[pricingModel.Model]; !exists {
-					metaMap[pricingModel.Model] = m
-				}
-			}
-		}
-	}
-	for _, m := range containsList {
-		for _, pricingModel := range enableAbilities {
-			if strings.Contains(pricingModel.Model, m.ModelName) {
-				if _, exists := metaMap[pricingModel.Model]; !exists {
-					metaMap[pricingModel.Model] = m
-				}
-			}
-		}
-	}
+	metaMap := resolveModelMetadata(allMeta, names)
 
 	// 预加载供应商
 	var vendors []Vendor
@@ -259,6 +260,14 @@ func updatePricing() {
 	}
 
 	modelGroupsMap := make(map[string]*types.Set[string])
+	pluginGeneration := jsplugin.DefaultRegistry.Generation()
+	// Shared model -> provider -> groups with an enabled channel.
+	sharedGroups := make(map[string]map[string][]string)
+	ordinaryGroups := make(map[string][]string)
+	bindings := make(map[int]dto.ChannelSettings)
+	// Models an ordinary channel serves: neither a task plugin channel nor a
+	// legacy channel type that one of the model's plugins claims.
+	ordinaryChannelModels := make(map[string]bool)
 
 	for _, ability := range enableAbilities {
 		groups, ok := modelGroupsMap[ability.Model]
@@ -267,6 +276,53 @@ func updatePricing() {
 			modelGroupsMap[ability.Model] = groups
 		}
 		groups.Add(ability.Group)
+		if pluginGeneration.SharedModel(ability.Model) {
+			byProvider := sharedGroups[ability.Model]
+			if byProvider == nil {
+				byProvider = make(map[string][]string)
+				sharedGroups[ability.Model] = byProvider
+			}
+			setting, loaded := bindings[ability.ChannelId]
+			if !loaded && ability.TaskSetting != nil && *ability.TaskSetting != "" {
+				if err := common.UnmarshalJsonStr(*ability.TaskSetting, &setting); err != nil {
+					common.SysLog(common.LogText("failed to unmarshal setting: channel_id=%d, error=%v", ability.ChannelId, err))
+					continue
+				}
+				bindings[ability.ChannelId] = setting
+			}
+			claimed, relays := false, false
+			for _, provider := range pluginGeneration.PluginsByModel(ability.Model) {
+				key := provider.Meta.Key
+				serves := slices.Contains(provider.Meta.ChannelTypes, ability.ChannelType)
+				claimed = claimed || serves
+				if ability.ChannelType == constant.ChannelTypeTaskPlugin || ability.ChannelType == constant.ChannelTypeNewAPI {
+					serves = setting.BindsTaskPlugin(key)
+				}
+				if !serves {
+					continue
+				}
+				relays = relays || provider.Meta.RelaysModel(ability.Model)
+				if !slices.Contains(byProvider[key], ability.Group) {
+					byProvider[key] = append(byProvider[key], ability.Group)
+				}
+			}
+			if relays || (ability.ChannelType != constant.ChannelTypeTaskPlugin && !claimed) {
+				ordinaryChannelModels[ability.Model] = true
+				if !slices.Contains(ordinaryGroups[ability.Model], ability.Group) {
+					ordinaryGroups[ability.Model] = append(ordinaryGroups[ability.Model], ability.Group)
+				}
+			}
+			continue
+		}
+		if ability.ChannelType == constant.ChannelTypeTaskPlugin || ordinaryChannelModels[ability.Model] {
+			continue
+		}
+		claimed := slices.ContainsFunc(pluginGeneration.PluginsByModel(ability.Model), func(plugin *jsplugin.LoadedPlugin) bool {
+			return slices.Contains(plugin.Meta.ChannelTypes, ability.ChannelType)
+		})
+		if !claimed {
+			ordinaryChannelModels[ability.Model] = true
+		}
 	}
 
 	//这里使用切片而不是Set，因为一个模型可能支持多个端点类型，并且第一个端点是优先使用端点
@@ -290,12 +346,12 @@ func updatePricing() {
 		if strings.TrimSpace(meta.Endpoints) == "" {
 			continue
 		}
-		var raw map[string]interface{}
+		var raw map[string]any
 		if err := common.Unmarshal([]byte(meta.Endpoints), &raw); err == nil {
 			endpoints := modelSupportEndpointsStr[modelName]
 			for k, v := range raw {
 				switch v.(type) {
-				case string, map[string]interface{}:
+				case string, map[string]any:
 					endpoints = appendPricingEndpoint(endpoints, k)
 				}
 			}
@@ -332,13 +388,13 @@ func updatePricing() {
 		if strings.TrimSpace(meta.Endpoints) == "" {
 			continue
 		}
-		var raw map[string]interface{}
+		var raw map[string]any
 		if err := common.Unmarshal([]byte(meta.Endpoints), &raw); err == nil {
 			for k, v := range raw {
 				switch val := v.(type) {
 				case string:
 					supportedEndpointMap[k] = common.EndpointInfo{Path: val, Method: "POST"}
-				case map[string]interface{}:
+				case map[string]any:
 					ep := common.EndpointInfo{Method: "POST"}
 					if p, ok := val["path"].(string); ok {
 						ep.Path = p
@@ -359,6 +415,7 @@ func updatePricing() {
 		pricing := Pricing{
 			ModelName:              model,
 			EnableGroup:            groups.Items(),
+			OrdinaryPricingGroups:  ordinaryGroups[model],
 			SupportedEndpointTypes: modelSupportEndpointTypes[model],
 		}
 
@@ -373,13 +430,12 @@ func updatePricing() {
 			pricing.Tags = meta.Tags
 			pricing.VendorID = meta.VendorID
 		}
-		modelPrice, findPrice := ratio_setting.GetModelPrice(model, false)
-		if findPrice {
+		modelPrice, hasOrdinaryPrice := ratio_setting.GetModelPrice(model, false)
+		if hasOrdinaryPrice {
 			pricing.ModelPrice = modelPrice
 			pricing.QuotaType = 1
 		} else {
-			modelRatio, _, _ := ratio_setting.GetModelRatio(model)
-			pricing.ModelRatio = modelRatio
+			pricing.ModelRatio, hasOrdinaryPrice, _ = ratio_setting.GetModelRatio(model)
 			pricing.CompletionRatio = ratio_setting.GetCompletionRatio(model)
 			pricing.QuotaType = 0
 		}
@@ -405,6 +461,91 @@ func updatePricing() {
 				pricing.BillingMode = billingMode
 				pricing.BillingExpr = expr
 			}
+		} else if target, resolved := ResolveTaskModelAlias(pluginGeneration, model); resolved && target.Declared != "" {
+			if tailMode := billing_setting.GetBillingMode(target.Declared); tailMode == "tiered_expr" {
+				if expr, ok := billing_setting.GetBillingExpr(target.Declared); ok && strings.TrimSpace(expr) != "" {
+					pricing.BillingMode = tailMode
+					pricing.BillingExpr = expr
+				}
+			}
+		}
+		usageModel := model
+		plugin, ok := pluginGeneration.GetByModel(model)
+		if !ok {
+			if target, resolved := ResolveTaskModelAlias(pluginGeneration, model); resolved {
+				plugin, ok = pluginGeneration.Get(target.PluginKey)
+				usageModel = target.Declared
+			}
+		}
+		if ok && plugin != nil {
+			usageSchema, usageExamples := plugin.Meta.UsageForModel(usageModel)
+			pricing.BillingUsageSchema = jsplugin.CloneUsageSchema(usageSchema)
+			pricing.BillingUsageExamples = jsplugin.CloneUsageExamples(usageExamples)
+		}
+		providers := pluginGeneration.PluginsByModel(model)
+		hasProviderOverride, relayed := false, false
+		for _, provider := range providers {
+			if _, configured := billing_setting.GetPluginBillingExpr(provider.Meta.Key, model); configured {
+				hasProviderOverride = true
+			}
+			if sharedGroups[model] == nil || len(sharedGroups[model][provider.Meta.Key]) > 0 {
+				relayed = relayed || provider.Meta.RelaysModel(model)
+			}
+		}
+		// The model-level price may be only a chat price: a provider also
+		// relays the model, or the expression reads chat request quantities.
+		// List the providers so those whose tasks it cannot price show as
+		// unconfigured.
+		tieredModel := pricing.BillingMode == billing_setting.BillingModeTieredExpr
+		listVariants := hasProviderOverride || relayed || tieredModel && (len(providers) >= 2 || billingexpr.UsesChatQuantities(pricing.BillingExpr))
+		if !listVariants && len(providers) > 1 {
+			// A shared per-call price has no provider rows. Logs still need
+			// the units declared by the provider that served each task.
+			pricing.BillingPluginUsageSchemas = make(map[string]map[string]jsplugin.UsageFieldSchema, len(providers))
+			for _, provider := range providers {
+				schema, _ := provider.Meta.UsageForModel(model)
+				if schema == nil {
+					schema = map[string]jsplugin.UsageFieldSchema{}
+				}
+				pricing.BillingPluginUsageSchemas[provider.Meta.Key] = jsplugin.CloneUsageSchema(schema)
+			}
+		}
+		if listVariants {
+			_, defaultPrice := ratio_setting.GetDefaultModelPriceMap()[model]
+			perCall := pricing.QuotaType == 1 || defaultPrice
+			for _, provider := range providers {
+				schema, examples := provider.Meta.UsageForModel(model)
+				if schema == nil {
+					schema = map[string]jsplugin.UsageFieldSchema{}
+				}
+				expression, overridden, hasExpression := billing_setting.ResolveTaskBillingExpr(provider.Meta.Key, model, "")
+				relaysModel := provider.Meta.RelaysModel(model)
+				mode := billing_setting.BillingModeRatio
+				// Inherited ratio pricing prices the provider's tasks per call
+				// only; with just a token ratio its tasks have no price.
+				if hasExpression || billing_setting.GetBillingMode(model) == billing_setting.BillingModeTieredExpr || relaysModel && !perCall {
+					mode = billing_setting.BillingModeTieredExpr
+				}
+				if mode == billing_setting.BillingModeTieredExpr && (!billing_setting.TaskExprCompatible(expression, schema) || !billing_setting.TaskPriceExpr(expression, overridden, relaysModel)) {
+					expression = ""
+				}
+				var groups []string
+				if byProvider := sharedGroups[model]; byProvider != nil {
+					groups = append([]string{}, byProvider[provider.Meta.Key]...)
+				}
+				pricing.BillingPluginVariants = append(pricing.BillingPluginVariants, PricingPluginVariant{
+					EnableGroups: groups,
+					PluginKey:    provider.Meta.Key, PluginName: provider.Meta.Name, Icon: provider.Meta.Icon,
+					BillingExpr: expression, BillingMode: mode,
+					BillingUsageSchema: jsplugin.CloneUsageSchema(schema), BillingUsageExamples: jsplugin.CloneUsageExamples(examples),
+				})
+			}
+			// A fallback ratio is not a price unless self-use mode allows it.
+			// A model expression replaces the ratio, but u() is task-only.
+			if tieredModel {
+				hasOrdinaryPrice = !billingexpr.UsedVars(pricing.BillingExpr)["u"]
+			}
+			pricing.OrdinaryPricing = hasOrdinaryPrice && (relayed || ordinaryChannelModels[model])
 		}
 		pricingMap = append(pricingMap, pricing)
 	}

@@ -64,14 +64,15 @@ func TestQueuePollingFetchesMediaAfterCompletion(t *testing.T) {
 	}))
 	defer server.Close()
 	adaptor := &TaskAdaptor{}
-	res, err := adaptor.FetchTask(server.URL, "upstream-key", map[string]any{
-		"upstream_model": "openai/gpt-image-2.6/flare", "task_id": "provider-id",
+	res, err := adaptor.FetchTask(server.URL, "upstream-key", &model.Task{
+		Properties: model.Properties{OriginModelName: "openai/gpt-image-2.6/flare", UpstreamModelName: "openai/gpt-image-2.6/flare"},
+		PrivateData: model.TaskPrivateData{UpstreamTaskID: "provider-id"},
 	}, "")
 	require.NoError(t, err)
 	defer res.Body.Close()
 	var data json.RawMessage
 	require.NoError(t, common.DecodeJson(res.Body, &data))
-	result, err := adaptor.ParseTaskResult(data)
+	result, err := adaptor.ParseTaskResult(nil, res, data)
 	require.NoError(t, err)
 	assert.Equal(t, string(model.TaskStatusSuccess), result.Status)
 	assert.Equal(t, "https://example.test/image", result.Url)
@@ -79,10 +80,10 @@ func TestQueuePollingFetchesMediaAfterCompletion(t *testing.T) {
 
 func TestTaskFailureAndDashScopeResult(t *testing.T) {
 	adaptor := &TaskAdaptor{}
-	failed, err := adaptor.ParseTaskResult([]byte(`{"status":"COMPLETED","detail":[{"msg":"failed"}]}`))
+	failed, err := adaptor.ParseTaskResult(nil, nil, []byte(`{"status":"COMPLETED","detail":[{"msg":"failed"}]}`))
 	require.NoError(t, err)
 	assert.Equal(t, string(model.TaskStatusFailure), failed.Status)
-	video, err := adaptor.ParseTaskResult([]byte(`{"output":{"task_status":"SUCCEEDED","video_url":"https://example.test/video"}}`))
+	video, err := adaptor.ParseTaskResult(nil, nil, []byte(`{"output":{"task_status":"SUCCEEDED","video_url":"https://example.test/video"}}`))
 	require.NoError(t, err)
 	assert.Equal(t, string(model.TaskStatusSuccess), video.Status)
 	assert.Equal(t, "https://example.test/video", video.Url)

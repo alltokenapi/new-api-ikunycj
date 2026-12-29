@@ -56,7 +56,7 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 	}
 	a.body, a.seconds, a.suffix, a.queueModel = body, seconds, suffix, modelName
-	info.Action = constant.TaskActionGenerate
+	info.Action = constant.TaskActionImageToVideo
 	return nil
 }
 
@@ -250,7 +250,7 @@ func (a *TaskAdaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, bod
 	return resp, err
 }
 
-func (a *TaskAdaptor) DoResponse(_ *gin.Context, resp *http.Response, _ *relaycommon.RelayInfo) (string, []byte, *dto.TaskError) {
+func (a *TaskAdaptor) ParseResponse(_ *gin.Context, resp *http.Response, _ *relaycommon.RelayInfo) (*channel.TaskSubmitResponse, *dto.TaskError) {
 	defer resp.Body.Close()
 	var submitted struct {
 		ID     string `json:"request_id"`
@@ -264,9 +264,9 @@ func (a *TaskAdaptor) DoResponse(_ *gin.Context, resp *http.Response, _ *relayco
 		id = submitted.Output.ID
 	}
 	if err != nil || !validTaskID(id) {
-		return "", nil, service.TaskErrorWrapper(errors.New("upstream did not return a valid task ID"), "invalid_response", http.StatusBadGateway)
+		return nil, service.TaskErrorWrapper(errors.New("upstream did not return a valid task ID"), "invalid_response", http.StatusBadGateway)
 	}
-	return id, []byte("{}"), nil
+	return &channel.TaskSubmitResponse{UpstreamTaskID: id, TaskData: []byte("{}")}, nil
 }
 
 func validTaskID(id string) bool {

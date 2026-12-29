@@ -11,9 +11,9 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relaydto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
@@ -64,9 +64,15 @@ func (r response) media() mediaResult {
 	return result
 }
 
-func (a *TaskAdaptor) FetchTask(baseURL, key string, body map[string]any, proxy string) (*http.Response, error) {
-	id, _ := body["task_id"].(string)
-	name, _ := body["upstream_model"].(string)
+func (a *TaskAdaptor) FetchTask(baseURL, key string, task *model.Task, proxy string) (*http.Response, error) {
+	if task == nil {
+		return nil, fmt.Errorf("invalid Modelink query")
+	}
+	id := task.GetUpstreamTaskID()
+	name := task.Properties.UpstreamModelName
+	if name == "" {
+		name = task.Properties.OriginModelName
+	}
 	p, ok := profiles[name]
 	if !ok || !validTaskID(id) {
 		return nil, fmt.Errorf("invalid Modelink query")
@@ -145,7 +151,7 @@ func (r response) failed() bool {
 	return r.Error != nil || r.Detail != nil
 }
 
-func (*TaskAdaptor) ParseTaskResult(data []byte) (*relaycommon.TaskInfo, error) {
+func (*TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, data []byte) (*relaycommon.TaskInfo, error) {
 	var result response
 	if err := common.Unmarshal(data, &result); err != nil {
 		return nil, err
@@ -227,8 +233,8 @@ func WriteSubmitted(c *gin.Context, task *model.Task) {
 	c.JSON(http.StatusOK, statusResponse(task.TaskID, profiles[name].root(name), model.TaskStatusQueued))
 }
 
-func openAIVideoTask(task *model.Task) *dto.OpenAIVideo {
-	video := dto.NewOpenAIVideo()
+func openAIVideoTask(task *model.Task) *relaydto.OpenAIVideo {
+	video := relaydto.NewOpenAIVideo()
 	video.ID, video.TaskID = task.TaskID, task.TaskID
 	video.Model = task.Properties.OriginModelName
 	video.CreatedAt = task.CreatedAt
@@ -241,7 +247,7 @@ func openAIVideoTask(task *model.Task) *dto.OpenAIVideo {
 		video.CompletedAt = task.FinishTime
 		video.SetMetadata("url", task.GetResultURL())
 	case model.TaskStatusFailure:
-		video.Error = &dto.OpenAIVideoError{Code: "task_failed", Message: task.FailReason}
+		video.Error = &relaydto.OpenAIVideoError{Code: "task_failed", Message: task.FailReason}
 	}
 	return video
 }

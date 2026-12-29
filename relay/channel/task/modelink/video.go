@@ -28,7 +28,7 @@ func (a *TaskAdaptor) validateUnifiedVideo(c *gin.Context, info *relaycommon.Rel
 	if _, ok := ratio_setting.GetModelPrice(origin, false); !ok {
 		return service.TaskErrorWrapperLocal(errors.New("configure a fixed price for this unified video model"), "model_price_error", http.StatusBadRequest)
 	}
-	if taskErr := relaycommon.ValidateBasicTaskRequest(c, info, constant.TaskActionGenerate); taskErr != nil {
+	if taskErr := relaycommon.ValidateBasicTaskRequest(c, info, constant.TaskActionImageToVideo); taskErr != nil {
 		return taskErr
 	}
 	req, err := relaycommon.GetTaskRequest(c)

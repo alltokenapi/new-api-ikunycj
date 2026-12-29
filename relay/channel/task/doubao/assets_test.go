@@ -170,13 +170,13 @@ func TestRavenzoneTaskEndpointAndOutput(t *testing.T) {
 		assert.Equal(t, "https://api.ravenzone.cn/v1/api/v3/contents/generations/tasks", arkTaskURL(baseURL))
 	}
 	adaptor := &TaskAdaptor{}
-	result, err := adaptor.ParseTaskResult([]byte(`{"status":"succeeded","output":{"video_url":"https://media.example.test/output.mp4"},"usage":{"total_tokens":42}}`))
+	result, err := adaptor.ParseTaskResult(nil, nil, []byte(`{"status":"succeeded","output":{"video_url":"https://media.example.test/output.mp4"},"usage":{"total_tokens":42}}`))
 	require.NoError(t, err)
 	assert.Equal(t, string(model.TaskStatusSuccess), result.Status)
 	assert.Equal(t, "https://media.example.test/output.mp4", result.Url)
 	assert.Equal(t, 42, result.TotalTokens)
 
-	result, err = adaptor.ParseTaskResult([]byte(`{"status":"cancelled"}`))
+	result, err = adaptor.ParseTaskResult(nil, nil, []byte(`{"status":"cancelled"}`))
 	require.NoError(t, err)
 	assert.Equal(t, string(model.TaskStatusFailure), result.Status)
 }

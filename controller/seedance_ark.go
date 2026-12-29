@@ -16,7 +16,7 @@ func ArkSeedanceTaskFetch(c *gin.Context) {
 		writeArkVideoError(c, http.StatusInternalServerError, "task_lookup_failed", "could not read task")
 		return
 	}
-	if !exists || task.Action != constant.TaskActionGenerate || !constant.IsSeedanceModelName(task.Properties.OriginModelName) {
+	if !exists || task.Action != constant.TaskActionImageToVideo || !constant.IsSeedanceModelName(task.Properties.OriginModelName) {
 		writeArkVideoError(c, http.StatusNotFound, "task_not_found", "task not found")
 		return
 	}
