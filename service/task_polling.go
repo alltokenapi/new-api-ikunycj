@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -589,11 +590,20 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	if shouldRefund {
 		RefundTaskQuota(ctx, task, task.FailReason)
 	}
-	if isDone && task.PrivateData.CallbackURL != "" && !task.PrivateData.CallbackSent {
+	if isDone && task.PrivateData.CallbackURL != "" && !task.PrivateData.CallbackSent &&
+		(task.PrivateData.CallbackNextAt == 0 || time.Now().Unix() >= task.PrivateData.CallbackNextAt) {
 		if err := sendVideoTaskCallback(task); err != nil {
+			task.PrivateData.CallbackAttempts++
+			backoff := 5 * time.Second * time.Duration(1<<min(task.PrivateData.CallbackAttempts-1, 6))
+			if backoff > 5*time.Minute {
+				backoff = 5 * time.Minute
+			}
+			task.PrivateData.CallbackNextAt = time.Now().Add(backoff).Unix()
+			_, _ = task.UpdateWithStatus(task.Status)
 			logger.LogWarn(ctx, fmt.Sprintf("video task callback failed for %s: %v", task.TaskID, err))
 		} else {
 			task.PrivateData.CallbackSent = true
+			task.PrivateData.CallbackNextAt = 0
 			if _, err := task.UpdateWithStatus(task.Status); err != nil {
 				logger.LogWarn(ctx, fmt.Sprintf("video task callback state update failed for %s: %v", task.TaskID, err))
 			}
@@ -617,6 +627,9 @@ func sendVideoTaskCallback(task *model.Task) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	eventID := task.TaskID + ":" + strconv.FormatInt(task.FinishTime, 10)
+	req.Header.Set("X-Callback-Event-ID", eventID)
+	req.Header.Set("Idempotency-Key", eventID)
 	resp, err := GetSSRFProtectedHTTPClient().Do(req)
 	if err != nil {
 		return err
@@ -626,6 +639,13 @@ func sendVideoTaskCallback(task *model.Task) error {
 		return fmt.Errorf("callback returned HTTP %d", resp.StatusCode)
 	}
 	return nil
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 func redactVideoResponseBody(body []byte) []byte {
