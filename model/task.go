@@ -182,7 +182,8 @@ func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) 
 			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeVertexAi ||
 			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeModelink ||
 			(relayInfo.ChannelIsMultiKey && (relayInfo.ChannelType == constant.ChannelTypeBytePlusVideo ||
-				constant.IsRavenzoneVideoResource(relayInfo.ChannelType, relayInfo.ChannelBaseUrl))) {
+				constant.IsRavenzoneVideoResource(relayInfo.ChannelType, relayInfo.ChannelBaseUrl) ||
+				constant.IsWanAPIResource(relayInfo.ChannelBaseUrl) || constant.IsArtsMCPResource(relayInfo.ChannelBaseUrl))) {
 			privateData.Key = relayInfo.ChannelMeta.ApiKey
 		}
 		if relayInfo.UpstreamModelName != "" {

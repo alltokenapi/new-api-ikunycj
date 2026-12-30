@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -21,6 +22,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/pkg/errors"
+	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
 
@@ -39,6 +41,8 @@ type ImageURL struct {
 }
 
 type responseTask struct {
+	VideoURL           string `json:"video_url,omitempty"`
+	URL                string `json:"url,omitempty"`
 	ID                 string `json:"id"`
 	TaskID             string `json:"task_id,omitempty"` //兼容旧接口
 	Object             string `json:"object"`
@@ -112,6 +116,9 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 	}
 	if seconds <= 0 {
 		seconds = 4
+		if constant.IsWanAPIResource(a.baseURL) {
+			seconds = 5
+		}
 	}
 
 	size := req.Size
@@ -130,8 +137,14 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 }
 
 func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, error) {
+	if constant.IsWanAPIResource(a.baseURL) {
+		return wanGenerationURL(a.baseURL, info.UpstreamModelName)
+	}
 	if info.Action == constant.TaskActionRemix {
 		return fmt.Sprintf("%s/v1/videos/%s/remix", a.baseURL, info.OriginTaskID), nil
+	}
+	if constant.IsArtsMCPResource(a.baseURL) {
+		return strings.TrimRight(a.baseURL, "/") + "/v1/video/generations", nil
 	}
 	return fmt.Sprintf("%s/v1/videos", a.baseURL), nil
 }
@@ -140,10 +153,16 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 func (a *TaskAdaptor) BuildRequestHeader(c *gin.Context, req *http.Request, info *relaycommon.RelayInfo) error {
 	req.Header.Set("Authorization", "Bearer "+a.apiKey)
 	req.Header.Set("Content-Type", c.Request.Header.Get("Content-Type"))
+	if constant.IsWanAPIResource(a.baseURL) {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	return nil
 }
 
 func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayInfo) (io.Reader, error) {
+	if constant.IsWanAPIResource(a.baseURL) {
+		return buildWanBody(c, info)
+	}
 	storage, err := common.GetBodyStorage(c)
 	if err != nil {
 		return nil, errors.Wrap(err, "get_request_body_failed")
@@ -158,6 +177,9 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		var bodyMap map[string]interface{}
 		if err := common.Unmarshal(cachedBody, &bodyMap); err == nil {
 			bodyMap["model"] = info.UpstreamModelName
+			if constant.IsArtsMCPResource(a.baseURL) {
+				delete(bodyMap, "callback_url")
+			}
 			if newBody, err := common.Marshal(bodyMap); err == nil {
 				return bytes.NewReader(newBody), nil
 			}
@@ -174,7 +196,7 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		writer := multipart.NewWriter(&buf)
 		writer.WriteField("model", info.UpstreamModelName)
 		for key, values := range formData.Value {
-			if key == "model" {
+			if key == "model" || (key == "callback_url" && constant.IsArtsMCPResource(a.baseURL)) {
 				continue
 			}
 			for _, v := range values {
@@ -240,6 +262,13 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 		return
 	}
 
+	if constant.IsWanAPIResource(a.baseURL) {
+		wan, e := parseWanResponse(responseBody)
+		if e != nil {
+			return "", nil, service.TaskErrorWrapper(e, "invalid_response", http.StatusBadGateway)
+		}
+		dResp.ID, dResp.Status = wan.TaskInfo.ID, "queued"
+	}
 	upstreamID := dResp.ID
 	if upstreamID == "" {
 		upstreamID = dResp.TaskID
@@ -252,7 +281,9 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 	// 使用公开 task_xxxx ID 返回给客户端
 	dResp.ID = info.PublicTaskID
 	dResp.TaskID = info.PublicTaskID
-	c.JSON(http.StatusOK, dResp)
+	if !constant.IsWanAPIResource(a.baseURL) && !constant.IsArtsMCPResource(a.baseURL) {
+		c.JSON(http.StatusOK, dResp)
+	}
 	return upstreamID, responseBody, nil
 }
 
@@ -263,7 +294,18 @@ func (a *TaskAdaptor) FetchTask(baseUrl, key string, body map[string]any, proxy 
 		return nil, fmt.Errorf("invalid task_id")
 	}
 
-	uri := fmt.Sprintf("%s/v1/videos/%s", baseUrl, taskID)
+	uri := fmt.Sprintf("%s/v1/videos/%s", strings.TrimRight(baseUrl, "/"), taskID)
+	if constant.IsArtsMCPResource(baseUrl) {
+		uri = fmt.Sprintf("%s/v1/video/generations/%s", strings.TrimRight(baseUrl, "/"), url.PathEscape(taskID))
+	}
+	if constant.IsWanAPIResource(baseUrl) {
+		upstreamModel, _ := body["upstream_model"].(string)
+		root, err := wanGenerationURL(baseUrl, upstreamModel)
+		if err != nil {
+			return nil, err
+		}
+		uri = root + "/" + url.PathEscape(taskID)
+	}
 
 	req, err := http.NewRequest(http.MethodGet, uri, nil)
 	if err != nil {
@@ -276,7 +318,12 @@ func (a *TaskAdaptor) FetchTask(baseUrl, key string, body map[string]any, proxy 
 	if err != nil {
 		return nil, fmt.Errorf("new proxy http client failed: %w", err)
 	}
-	return client.Do(req)
+	resp, err := client.Do(req)
+	if err == nil && (constant.IsWanAPIResource(baseUrl) || constant.IsArtsMCPResource(baseUrl)) && resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("video status query returned HTTP %d", resp.StatusCode)
+	}
+	return resp, err
 }
 
 func (a *TaskAdaptor) GetModelList() []string {
@@ -288,6 +335,9 @@ func (a *TaskAdaptor) GetChannelName() string {
 }
 
 func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, error) {
+	if constant.IsWanAPIResource(a.baseURL) {
+		return parseWanResult(respBody)
+	}
 	resTask := responseTask{}
 	if err := common.Unmarshal(respBody, &resTask); err != nil {
 		return nil, errors.Wrap(err, "unmarshal task result failed")
@@ -302,10 +352,15 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 		taskResult.Status = model.TaskStatusQueued
 	case "processing", "in_progress":
 		taskResult.Status = model.TaskStatusInProgress
-	case "completed":
+	case "completed", "succeeded", "success":
 		taskResult.Status = model.TaskStatusSuccess
-		// Url intentionally left empty — the caller constructs the proxy URL using the public task ID
-	case "failed", "cancelled":
+		if constant.IsArtsMCPResource(a.baseURL) {
+			taskResult.Url = resTask.VideoURL
+			if taskResult.Url == "" {
+				taskResult.Url = resTask.URL
+			}
+		}
+	case "failed", "cancelled", "canceled":
 		taskResult.Status = model.TaskStatusFailure
 		if resTask.Error != nil {
 			taskResult.Reason = resTask.Error.Message
@@ -322,6 +377,12 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 }
 
 func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
+	if _, err := parseWanResponse(task.Data); err == nil || gjson.GetBytes(task.Data, "object").String() == "video.generation" {
+		return common.Marshal(map[string]any{
+			"id": task.TaskID, "task_id": task.TaskID, "object": "video", "model": task.Properties.OriginModelName,
+			"status": task.Status.ToVideoStatus(), "created_at": task.CreatedAt,
+		})
+	}
 	data := task.Data
 	var err error
 	if data, err = sjson.SetBytes(data, "id", task.TaskID); err != nil {
