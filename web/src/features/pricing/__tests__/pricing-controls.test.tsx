@@ -25,7 +25,7 @@ import {
   PricingToolbar,
   type PricingToolbarProps,
 } from '../components/pricing-toolbar'
-import { filterAndSortModels, filterByQuotaType } from '../lib/filters'
+import { filterByQuotaType } from '../lib/filters'
 import type { PricingModel } from '../types'
 
 function toolbarProps(): PricingToolbarProps {
@@ -36,11 +36,10 @@ function toolbarProps(): PricingToolbarProps {
     tokenUnit: 'M',
     showRechargePrice: false,
     viewMode: 'card',
-    quotaTypeFilter: 'all',
-    endpointTypeFilter: 'all',
-    vendorFilter: 'all',
-    groupFilter: 'all',
-    tagFilter: 'all',
+    quotaTypeFilter: [],
+    endpointTypeFilter: [],
+    vendorFilter: [],
+    tagFilter: [],
     onSortChange: vi.fn(),
     onTokenUnitChange: vi.fn(),
     onRechargePriceChange: vi.fn(),
@@ -48,11 +47,8 @@ function toolbarProps(): PricingToolbarProps {
     onQuotaTypeChange: vi.fn(),
     onEndpointTypeChange: vi.fn(),
     onVendorChange: vi.fn(),
-    onGroupChange: vi.fn(),
     onTagChange: vi.fn(),
     vendors: [],
-    groups: ['default', 'premium'],
-    groupRatios: { default: 1, premium: 3 },
     tags: [],
     models: [],
     hasActiveFilters: false,
@@ -226,64 +222,10 @@ describe('pricing controls', () => {
     }
   )
 
-  it('matches the type filter and counts to the selected group when a model has both token and task prices', () => {
-    const schema = { seconds: { type: 'number', unit: 'second' } } as const
-    const ordinary: PricingModel = {
-      id: 2,
-      model_name: 'text',
-      quota_type: 0,
-      model_ratio: 1,
-      completion_ratio: 1,
-      enable_groups: ['default'],
-    }
-    const shared: PricingModel = {
-      ...ordinary,
-      id: 1,
-      model_name: 'shared',
-      enable_groups: ['default', 'premium'],
-      ordinary_pricing: true,
-      ordinary_pricing_groups: ['default'],
-      billing_usage_schema: schema,
-      billing_plugin_variants: [
-        {
-          plugin_key: 'video',
-          plugin_name: 'Video',
-          enable_groups: ['premium'],
-          billing_expr: 'tier("video", u("seconds") * 0.4)',
-          billing_usage_schema: schema,
-        },
-      ],
-    }
-    const models = [shared, ordinary]
-    const props = { ...toolbarProps(), models }
-    const filters = {
-      group: 'premium',
-      search: '',
-      vendor: 'all',
-      endpointType: 'all',
-      tag: 'all',
-      sortBy: 'name',
-    }
-    const { rerender } = render(<PricingSidebar {...props} />)
-    expect(
-      screen.getByRole('button', { name: /^Token-based\s*2$/ })
-    ).toBeVisible()
-    rerender(<PricingSidebar {...props} groupFilter='premium' />)
-    expect(
-      filterAndSortModels(models, { ...filters, quotaType: 'task' })
-    ).toEqual([shared])
-    expect(
-      filterAndSortModels(models, { ...filters, quotaType: 'token' })
-    ).toEqual([])
-    expect(
-      screen.getByRole('button', { name: /^Task billing\s*1$/ })
-    ).toBeVisible()
-    expect(
-      screen.getByRole('button', { name: /^Token-based\s*0$/ })
-    ).toBeVisible()
-    expect(
-      screen.getByRole('button', { name: /^All Models\s*1$/ })
-    ).toBeVisible()
+  it('does not show a group filter section', () => {
+    render(<PricingSidebar {...toolbarProps()} />)
+    expect(screen.queryByText('Groups')).toBeNull()
+    expect(screen.queryByText('All Groups')).toBeNull()
   })
 
   it('counts each model once per filter and updates counts when the catalog changes', () => {
@@ -296,7 +238,7 @@ describe('pricing controls', () => {
       model_ratio: 1,
       completion_ratio: 1,
       enable_groups: ['default'],
-      tags: 'Chat,chat',
+      tags: 'Reasoning,reasoning',
       supported_endpoint_types: ['openai', 'openai'],
     }
     const models: PricingModel[] = [
@@ -306,7 +248,7 @@ describe('pricing controls', () => {
         id: 2,
         model_name: 'image-model',
         quota_type: 1,
-        tags: 'chat,Image',
+        tags: 'Reasoning,Image',
         supported_endpoint_types: ['image-generation'],
       },
       {
@@ -325,7 +267,7 @@ describe('pricing controls', () => {
         { id: 1, name: 'Vendor A' },
         { id: 2, name: 'Vendor B' },
       ],
-      tags: ['Chat', 'Image', 'Video'],
+      tags: ['Reasoning', 'Image', 'Video'],
     }
     const { rerender } = render(
       <PricingSidebar {...sidebarProps} models={models} />
@@ -336,8 +278,9 @@ describe('pricing controls', () => {
     ).toBeVisible()
     expect(screen.getByRole('button', { name: /^Vendor A\s*2$/ })).toBeVisible()
     expect(screen.getByRole('button', { name: /^Vendor B\s*1$/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: /^Chat\s*2$/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: /^Chat\s*1$/ })).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: /^Reasoning\s*2$/ })
+    ).toBeVisible()
     expect(
       screen.getByRole('button', { name: /^Token-based\s*1$/ })
     ).toBeVisible()
@@ -354,8 +297,10 @@ describe('pricing controls', () => {
     ).toBeVisible()
     expect(screen.getByRole('button', { name: /^Vendor A\s*1$/ })).toBeVisible()
     expect(screen.queryByRole('button', { name: /^Vendor B\s*1$/ })).toBeNull()
-    expect(screen.getByRole('button', { name: /^Chat\s*1$/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: /^Chat\s*0$/ })).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: /^Reasoning\s*1$/ })
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: /^Video\s*0$/ })).toBeVisible()
     expect(
       screen.getByRole('button', { name: /^Token-based\s*0$/ })
     ).toBeVisible()
@@ -444,7 +389,7 @@ describe('pricing controls', () => {
     expect(props.onSortChange).toHaveBeenCalledWith('requests')
   })
 
-  it('opens mobile filters from the left, selects a group, and restores focus on close', async () => {
+  it('opens mobile filters from the left, selects a filter, and restores focus on close', async () => {
     const props = toolbarProps()
     const user = userEvent.setup()
     const { rerender } = render(<PricingToolbar {...props} />)
@@ -452,18 +397,24 @@ describe('pricing controls', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Filter' })
     expect(dialog).toHaveAttribute('data-side', 'left')
     expect(within(dialog).getByRole('button', { name: 'Reset' })).toBeDisabled()
-    await user.click(within(dialog).getByRole('button', { name: /premium/ }))
-    expect(props.onGroupChange).toHaveBeenCalledWith('premium')
+    await user.click(
+      within(dialog)
+        .getAllByRole('button', { name: /Per Request/ })
+        .find((button) => button.hasAttribute('aria-pressed'))!
+    )
+    expect(props.onQuotaTypeChange).toHaveBeenCalledWith('request')
     rerender(
       <PricingToolbar
         {...props}
-        groupFilter='premium'
+        quotaTypeFilter={['request']}
         hasActiveFilters
         activeFilterCount={1}
       />
     )
     expect(
-      within(dialog).getByRole('button', { name: /premium/ })
+      within(dialog)
+        .getAllByRole('button', { name: /Per Request/ })
+        .find((button) => button.hasAttribute('aria-pressed'))
     ).toHaveAttribute('aria-pressed', 'true')
     await user.click(within(dialog).getByRole('button', { name: 'Reset' }))
     expect(props.onClearFilters).toHaveBeenCalledOnce()

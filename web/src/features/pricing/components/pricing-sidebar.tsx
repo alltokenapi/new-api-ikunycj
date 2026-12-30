@@ -38,7 +38,7 @@ import {
   getEndpointTypeLabels,
   getQuotaTypeLabels,
 } from '../constants'
-import { filterByGroup, getModelQuotaType, parseTags } from '../lib/filters'
+import { getModelQuotaType, parseTags } from '../lib/filters'
 import type { PricingModel, PricingVendor } from '../types'
 
 type FilterOption = {
@@ -62,16 +62,12 @@ export interface PricingSidebarProps {
   quotaTypeFilter: FilterValue
   endpointTypeFilter: FilterValue
   vendorFilter: FilterValue
-  groupFilter?: FilterValue
   tagFilter: FilterValue
   onQuotaTypeChange: (value: string) => void
   onEndpointTypeChange: (value: string) => void
   onVendorChange: (value: string) => void
-  onGroupChange?: (value: string) => void
   onTagChange: (value: string) => void
   vendors: PricingVendor[]
-  groups?: string[]
-  groupRatios?: Record<string, number>
   tags: string[]
   models: PricingModel[]
   hasActiveFilters: boolean
@@ -79,14 +75,6 @@ export interface PricingSidebarProps {
   onApply?: () => void
   applyDisabled?: boolean
   className?: string
-}
-
-function formatGroupRatio(ratio: number | undefined): string | undefined {
-  if (ratio == null) return undefined
-  const formatted = Number.isInteger(ratio)
-    ? ratio.toString()
-    : ratio.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')
-  return `x${formatted}`
 }
 
 function countBy(
@@ -207,25 +195,18 @@ export const PricingSidebar = memo(function PricingSidebar(
     return { vendors, tags, endpoints }
   }, [props.models])
   const quotas = useMemo(() => {
-    const models = filterByGroup(props.models, props.groupFilter ?? FILTER_ALL)
-    const totals = { all: models.length, token: 0, request: 0, task: 0 }
-    for (const model of models) {
-      const type = getModelQuotaType(model, props.groupFilter ?? FILTER_ALL)
+    const totals = {
+      all: props.models.length,
+      token: 0,
+      request: 0,
+      task: 0,
+    }
+    for (const model of props.models) {
+      const type = getModelQuotaType(model, FILTER_ALL)
       if (type) totals[type]++
     }
     return totals
-  }, [props.models, props.groupFilter])
-  const groupOptions: FilterOption[] = [
-    {
-      value: FILTER_ALL,
-      label: t('All Groups'),
-    },
-    ...(props.groups ?? []).map((group) => ({
-      value: group,
-      label: group,
-      suffix: formatGroupRatio(props.groupRatios?.[group]),
-    })),
-  ]
+  }, [props.models])
   const quotaTypeLabels = getQuotaTypeLabels(t)
   const endpointTypeLabels = getEndpointTypeLabels(t)
 
@@ -371,7 +352,7 @@ export const PricingSidebar = memo(function PricingSidebar(
         <div>
           <h2 className='text-foreground text-sm font-bold'>{t('Filter')}</h2>
           <p className='text-muted-foreground mt-1 text-xs'>
-            {t('Refine models by provider, group, type, and tags.')}
+            {t('Refine models by provider, type, and tags.')}
           </p>
         </div>
         <div className='flex shrink-0 items-center gap-1'>
@@ -422,14 +403,6 @@ export const PricingSidebar = memo(function PricingSidebar(
       )}
 
       <div className='space-y-1'>
-        {(props.groups ?? []).length > 0 && (
-          <FilterSection
-            title={t('Groups')}
-            value={props.groupFilter ?? FILTER_ALL}
-            options={groupOptions}
-            onChange={props.onGroupChange ?? (() => {})}
-          />
-        )}
         <FilterSection
           title={t('All Vendors')}
           value={props.vendorFilter}

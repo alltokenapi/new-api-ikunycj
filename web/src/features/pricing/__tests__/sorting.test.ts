@@ -256,40 +256,6 @@ test.each([SORT_OPTIONS.INPUT_PRICE_LOW, SORT_OPTIONS.OUTPUT_PRICE_LOW])(
   }
 )
 
-test('reorders task examples by the active provider when switching groups', () => {
-  const schema = { seconds: { type: 'number', unit: 'second' } } as const
-  const shared = pricingModel('shared', {
-    enable_groups: ['default', 'premium'],
-    billing_usage_schema: schema,
-    billing_plugin_variants: [
-      { group: 'default', price: 0.1 },
-      { group: 'premium', price: 0.4 },
-    ].map(({ group, price }) => ({
-      plugin_key: group,
-      plugin_name: group,
-      enable_groups: [group],
-      billing_expr: `tier("video", u("seconds") * ${price})`,
-      billing_usage_schema: schema,
-      billing_usage_examples: [{ label: '5s', facts: { seconds: 5 } }],
-    })),
-  })
-  const fixed = pricingModel('fixed', {
-    id: 2,
-    enable_groups: ['default', 'premium'],
-    quota_type: 1,
-    model_price: 1,
-  })
-  vi.mocked(useSearch).mockReturnValue({
-    group: 'default',
-    sort: SORT_OPTIONS.REQUEST_PRICE_LOW,
-  })
-  const catalog = [shared, fixed]
-  const { result } = renderHook(() => useFilters(catalog))
-  expect(result.current.filteredModels).toEqual([shared, fixed])
-  act(() => result.current.setGroupFilter('premium'))
-  expect(result.current.filteredModels).toEqual([fixed, shared])
-})
-
 describe('model order sorting', () => {
   const squareModels = ['beta', 'Alpha', 'delta', 'gamma'].map((name) =>
     pricingModel(name, {})

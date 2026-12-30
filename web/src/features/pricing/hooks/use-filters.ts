@@ -30,20 +30,76 @@ import {
   VIEW_MODES,
   type ViewMode,
 } from '../constants'
-import { filterAndSortModels, extractAllTags } from '../lib/filters'
+import {
+  extractAllTags,
+  filterByEndpointType,
+  filterByQuotaType,
+  filterBySearch,
+  filterByTag,
+  filterByVendor,
+  sortModels,
+} from '../lib/filters'
 import type { ModelOrder, PricingModel, TokenUnit } from '../types'
 
 type FilterState = {
   search?: string
   sort?: string
-  vendor?: string
-  group?: string
-  quotaType?: string
-  endpointType?: string
-  tag?: string
   tokenUnit?: TokenUnit
   view?: ViewMode
   rechargePrice?: boolean
+}
+
+type FilterValues = {
+  vendor: string[]
+  quotaType: string[]
+  endpointType: string[]
+  tag: string[]
+}
+
+function createDefaultFilters(): FilterValues {
+  return {
+    vendor: [],
+    quotaType: [],
+    endpointType: [],
+    tag: [],
+  }
+}
+
+function arraysEqual(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index])
+}
+
+function filtersEqual(a: FilterValues, b: FilterValues): boolean {
+  return (
+    arraysEqual(a.vendor, b.vendor) &&
+    arraysEqual(a.quotaType, b.quotaType) &&
+    arraysEqual(a.endpointType, b.endpointType) &&
+    arraysEqual(a.tag, b.tag)
+  )
+}
+
+function toggleValue(
+  values: string[],
+  value: string,
+  allValue: string
+): string[] {
+  if (value === allValue) return []
+  return values.includes(value)
+    ? values.filter((item) => item !== value)
+    : [...values, value]
+}
+
+function toInitialValues(
+  search: Record<string, unknown> | undefined
+): FilterValues {
+  const single = (value: unknown, allValue: string): string[] =>
+    typeof value === 'string' && value && value !== allValue ? [value] : []
+  return {
+    vendor: single(search?.vendor, FILTER_ALL),
+    quotaType: single(search?.quotaType, QUOTA_TYPES.ALL),
+    endpointType: single(search?.endpointType, ENDPOINT_TYPES.ALL),
+    tag: single(search?.tag, FILTER_ALL),
+  }
 }
 
 function normalizeViewMode(value: unknown): ViewMode {
@@ -58,24 +114,20 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
   const [filterState, setFilterState] = useState<FilterState>(() => ({
     search: search.search,
     sort: search.sort,
-    vendor: search.vendor,
-    group: search.group,
-    quotaType: search.quotaType,
-    endpointType: search.endpointType,
-    tag: search.tag,
     tokenUnit: search.tokenUnit,
     view: search.view,
     rechargePrice: search.rechargePrice,
   }))
+  const [draftFilters, setDraftFilters] = useState<FilterValues>(() =>
+    toInitialValues(search as Record<string, unknown>)
+  )
+  const [appliedFilters, setAppliedFilters] = useState<FilterValues>(() =>
+    toInitialValues(search as Record<string, unknown>)
+  )
 
   const searchInput = filterState.search || ''
   const debouncedSearchInput = useDebounce(searchInput, 200)
   const sortBy = filterState.sort || SORT_OPTIONS.RECOMMENDED
-  const vendorFilter = filterState.vendor || FILTER_ALL
-  const groupFilter = filterState.group || FILTER_ALL
-  const quotaTypeFilter = filterState.quotaType || QUOTA_TYPES.ALL
-  const endpointTypeFilter = filterState.endpointType || ENDPOINT_TYPES.ALL
-  const tagFilter = filterState.tag || FILTER_ALL
   const tokenUnit: TokenUnit =
     filterState.tokenUnit === 'K' ? 'K' : DEFAULT_TOKEN_UNIT
   const viewMode = normalizeViewMode(filterState.view)
@@ -93,6 +145,16 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
     })
   }, [])
 
+  const toggleDraft = useCallback(
+    (key: keyof FilterValues, value: string, allValue: string) => {
+      setDraftFilters((current) => ({
+        ...current,
+        [key]: toggleValue(current[key], value, allValue),
+      }))
+    },
+    []
+  )
+
   const setSearchInput = useCallback(
     (v: string) => updateFilters({ search: v || undefined }),
     [updateFilters]
@@ -103,43 +165,20 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
     [updateFilters]
   )
   const setVendorFilter = useCallback(
-    (v: string) =>
-      updateFilters({
-        vendor: v === FILTER_ALL || v === vendorFilter ? undefined : v,
-      }),
-    [updateFilters, vendorFilter]
-  )
-  const setGroupFilter = useCallback(
-    (v: string) =>
-      updateFilters({
-        group: v === FILTER_ALL || v === groupFilter ? undefined : v,
-      }),
-    [updateFilters, groupFilter]
+    (v: string) => toggleDraft('vendor', v, FILTER_ALL),
+    [toggleDraft]
   )
   const setQuotaTypeFilter = useCallback(
-    (v: string) =>
-      updateFilters({
-        quotaType:
-          v === QUOTA_TYPES.ALL || v === quotaTypeFilter ? undefined : v,
-      }),
-    [updateFilters, quotaTypeFilter]
+    (v: string) => toggleDraft('quotaType', v, QUOTA_TYPES.ALL),
+    [toggleDraft]
   )
   const setEndpointTypeFilter = useCallback(
-    (v: string) =>
-      updateFilters({
-        endpointType:
-          v === ENDPOINT_TYPES.ALL || v === endpointTypeFilter
-            ? undefined
-            : v,
-      }),
-    [updateFilters, endpointTypeFilter]
+    (v: string) => toggleDraft('endpointType', v, ENDPOINT_TYPES.ALL),
+    [toggleDraft]
   )
   const setTagFilter = useCallback(
-    (v: string) =>
-      updateFilters({
-        tag: v === FILTER_ALL || v === tagFilter ? undefined : v,
-      }),
-    [updateFilters, tagFilter]
+    (v: string) => toggleDraft('tag', v, FILTER_ALL),
+    [toggleDraft]
   )
   const setTokenUnit = useCallback(
     (v: TokenUnit) =>
@@ -156,6 +195,10 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
     [updateFilters]
   )
 
+  const applyFilters = useCallback(() => {
+    setAppliedFilters(draftFilters)
+  }, [draftFilters])
+
   const availableTags = useMemo(() => {
     if (!models || models.length === 0) return []
     return extractAllTags(models)
@@ -164,57 +207,46 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
   const filteredModels = useMemo(() => {
     if (!models || models.length === 0) return []
 
-    return filterAndSortModels(models, {
-      search: debouncedSearchInput,
-      vendor: vendorFilter,
-      group: groupFilter,
-      quotaType: quotaTypeFilter,
-      endpointType: endpointTypeFilter,
-      tag: tagFilter,
-      sortBy,
-      modelOrder,
-    })
-  }, [
-    models,
-    modelOrder,
-    debouncedSearchInput,
-    vendorFilter,
-    groupFilter,
-    quotaTypeFilter,
-    endpointTypeFilter,
-    tagFilter,
-    sortBy,
-  ])
+    let result = filterBySearch(models, debouncedSearchInput)
+    for (const vendor of appliedFilters.vendor) {
+      result = filterByVendor(result, vendor)
+    }
+    for (const quotaType of appliedFilters.quotaType) {
+      result = filterByQuotaType(result, quotaType)
+    }
+    for (const endpointType of appliedFilters.endpointType) {
+      result = filterByEndpointType(result, endpointType)
+    }
+    for (const tag of appliedFilters.tag) {
+      result = filterByTag(result, tag)
+    }
+    return sortModels(result, sortBy, modelOrder)
+  }, [models, modelOrder, debouncedSearchInput, appliedFilters, sortBy])
 
   const hasActiveFilters = useMemo(
-    () =>
-      vendorFilter !== FILTER_ALL ||
-      groupFilter !== FILTER_ALL ||
-      quotaTypeFilter !== QUOTA_TYPES.ALL ||
-      endpointTypeFilter !== ENDPOINT_TYPES.ALL ||
-      tagFilter !== FILTER_ALL,
-    [vendorFilter, groupFilter, quotaTypeFilter, endpointTypeFilter, tagFilter]
+    () => !filtersEqual(appliedFilters, createDefaultFilters()),
+    [appliedFilters]
+  )
+
+  const hasPendingChanges = useMemo(
+    () => !filtersEqual(draftFilters, appliedFilters),
+    [draftFilters, appliedFilters]
   )
 
   const activeFilterCount = useMemo(
     () =>
-      (vendorFilter !== FILTER_ALL ? 1 : 0) +
-      (groupFilter !== FILTER_ALL ? 1 : 0) +
-      (quotaTypeFilter !== QUOTA_TYPES.ALL ? 1 : 0) +
-      (endpointTypeFilter !== ENDPOINT_TYPES.ALL ? 1 : 0) +
-      (tagFilter !== FILTER_ALL ? 1 : 0),
-    [vendorFilter, groupFilter, quotaTypeFilter, endpointTypeFilter, tagFilter]
+      appliedFilters.vendor.length +
+      appliedFilters.quotaType.length +
+      appliedFilters.endpointType.length +
+      appliedFilters.tag.length,
+    [appliedFilters]
   )
 
   const clearFilters = useCallback(() => {
-    updateFilters({
-      vendor: undefined,
-      group: undefined,
-      quotaType: undefined,
-      endpointType: undefined,
-      tag: undefined,
-    })
-  }, [updateFilters])
+    const defaults = createDefaultFilters()
+    setDraftFilters(defaults)
+    setAppliedFilters(defaults)
+  }, [])
 
   const clearSearch = useCallback(() => {
     updateFilters({ search: undefined })
@@ -223,24 +255,24 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
   return {
     searchInput,
     sortBy,
-    vendorFilter,
-    groupFilter,
-    quotaTypeFilter,
-    endpointTypeFilter,
-    tagFilter,
+    vendorFilter: draftFilters.vendor,
+    quotaTypeFilter: draftFilters.quotaType,
+    endpointTypeFilter: draftFilters.endpointType,
+    tagFilter: draftFilters.tag,
     tokenUnit,
     viewMode,
     showRechargePrice,
     setSearchInput,
     setSortBy,
     setVendorFilter,
-    setGroupFilter,
     setQuotaTypeFilter,
     setEndpointTypeFilter,
     setTagFilter,
     setTokenUnit,
     setViewMode,
     setShowRechargePrice,
+    applyFilters,
+    hasPendingChanges,
     filteredModels,
     hasActiveFilters,
     activeFilterCount,
