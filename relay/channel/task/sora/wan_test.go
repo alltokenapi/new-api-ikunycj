@@ -75,3 +75,15 @@ func TestArtsMCPVideoProtocol(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "https://media.example/video.mp4", result.Url)
 }
+
+func TestArtsMCPCompletedResultWithNestedVideoURL(t *testing.T) {
+	a := TaskAdaptor{baseURL: "https://ai.artsmcp.com"}
+	result, err := a.ParseTaskResult([]byte(`{
+		"id":"upstream-id",
+		"status":"completed",
+		"data":[{"url":"https://media.example/video.mp4?token=test&expires=123"}]
+	}`))
+	require.NoError(t, err)
+	require.Equal(t, model.TaskStatusSuccess, result.Status)
+	require.Equal(t, "https://media.example/video.mp4?token=test&expires=123", result.Url)
+}
