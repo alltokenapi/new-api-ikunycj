@@ -579,7 +579,8 @@ func RelayTask(c *gin.Context) {
 		// A transport or upstream server error can occur after a queue accepted the job.
 		if (c.Request.URL.Path == constant.ArkVideoTaskPath ||
 			channel.Type == constant.ChannelTypeModelink || channel.Type == constant.ChannelTypeBytePlusVideo ||
-			constant.IsRavenzoneVideoResource(channel.Type, channel.GetBaseURL())) && taskErr.StatusCode >= http.StatusInternalServerError {
+			constant.IsRavenzoneVideoResource(channel.Type, channel.GetBaseURL()) ||
+			constant.IsWanAPIResource(channel.GetBaseURL()) || constant.IsArtsMCPResource(channel.GetBaseURL())) && taskErr.StatusCode >= http.StatusInternalServerError {
 			break
 		}
 		if !shouldRetryTaskRelay(c, channel.Id, taskErr, common.RetryTimes-retryParam.GetRetry()) {
@@ -598,13 +599,17 @@ func RelayTask(c *gin.Context) {
 		isModelink := result.Platform == constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeModelink))
 		isRavenzone := constant.IsRavenzoneVideoResource(relayInfo.ChannelType, relayInfo.ChannelBaseUrl)
 		isArk := c.Request.URL.Path == constant.ArkVideoTaskPath
-		storeBeforeReply := isModelink || isRavenzone || isArk
+		isWanProvider := constant.IsWanAPIResource(relayInfo.ChannelBaseUrl) || constant.IsArtsMCPResource(relayInfo.ChannelBaseUrl)
+		storeBeforeReply := isModelink || isRavenzone || isArk || isWanProvider
 		if !storeBeforeReply {
 			settleAndLogTask(c, relayInfo, result.Quota)
 		}
 
 		task := model.InitTask(result.Platform, relayInfo)
 		task.PrivateData.UpstreamTaskID = result.UpstreamTaskID
+		if req, reqErr := relaycommon.GetTaskRequest(c); reqErr == nil {
+			task.PrivateData.CallbackURL = strings.TrimSpace(req.CallbackURL)
+		}
 		task.PrivateData.BillingSource = relayInfo.BillingSource
 		task.PrivateData.SubscriptionId = relayInfo.SubscriptionId
 		task.PrivateData.TokenId = relayInfo.TokenId
@@ -631,6 +636,8 @@ func RelayTask(c *gin.Context) {
 				c.JSON(http.StatusOK, gin.H{"id": task.TaskID})
 			} else if isModelink {
 				modelink.WriteSubmitted(c, task)
+			} else if isWanProvider {
+				c.JSON(http.StatusOK, gin.H{"id": task.TaskID, "task_id": task.TaskID, "object": "video", "model": task.Properties.OriginModelName, "status": "queued", "created_at": task.CreatedAt})
 			} else {
 				doubao.WriteSubmitted(c, relayInfo)
 			}

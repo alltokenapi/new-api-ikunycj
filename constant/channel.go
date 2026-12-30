@@ -70,6 +70,16 @@ const (
 const ModelinkQueuePrefix = "/modelink/queue"
 const ArkVideoTaskPath = "/api/v3/contents/generations/tasks"
 
+func IsWanAPIResource(baseURL string) bool {
+	u, err := url.Parse(baseURL)
+	return err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, "api.wanapi.app") && u.User == nil
+}
+
+func IsArtsMCPResource(baseURL string) bool {
+	u, err := url.Parse(baseURL)
+	return err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, "ai.artsmcp.com") && u.User == nil
+}
+
 func IsRavenzoneVideoResource(channelType int, baseURL string) bool {
 	if channelType != ChannelTypeDoubaoVideo && channelType != ChannelTypeVolcEngine {
 		return false
@@ -100,12 +110,13 @@ func IsVideoTaskSubmissionPath(path string) bool {
 
 func IsSeedanceModelName(name string) bool {
 	return strings.HasPrefix(name, "doubao-seedance-") || strings.HasPrefix(name, "dreamina-seedance-") ||
-		strings.HasPrefix(name, "seedance-1-0-")
+		strings.HasPrefix(name, "seedance-1-0-") || strings.HasPrefix(name, "seedance-")
 }
 
 func IsSeedanceTaskChannel(channelType int) bool {
 	return channelType == ChannelTypeDoubaoVideo || channelType == ChannelTypeVolcEngine ||
-		channelType == ChannelTypeBytePlusVideo || channelType == ChannelTypeModelink
+		channelType == ChannelTypeBytePlusVideo || channelType == ChannelTypeModelink ||
+		channelType == ChannelTypeSora
 }
 
 var ChannelBaseURLs = []string{

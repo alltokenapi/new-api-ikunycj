@@ -232,7 +232,8 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	if err != nil {
 		return nil, service.TaskErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
 	}
-	if resp != nil && resp.StatusCode != http.StatusOK {
+	acceptAny2xx := constant.IsArtsMCPResource(info.ChannelBaseUrl) || constant.IsWanAPIResource(info.ChannelBaseUrl)
+	if resp != nil && resp.StatusCode != http.StatusOK && !(acceptAny2xx && resp.StatusCode >= 200 && resp.StatusCode < 300) {
 		defer resp.Body.Close()
 		responseBody, _ := io.ReadAll(resp.Body)
 		return nil, service.TaskErrorWrapper(fmt.Errorf("%s", string(responseBody)), "fail_to_fetch_task", resp.StatusCode)
