@@ -359,6 +359,9 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 			if taskResult.Url == "" {
 				taskResult.Url = resTask.URL
 			}
+			if taskResult.Url == "" {
+				taskResult.Url = gjson.GetBytes(respBody, "data.0.url").String()
+			}
 		}
 	case "failed", "cancelled", "canceled":
 		taskResult.Status = model.TaskStatusFailure
