@@ -29,6 +29,7 @@ import {
   Radio,
   ServerCog,
   Settings,
+  Store,
   Ticket,
   User,
   Users,
@@ -37,6 +38,7 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import { type SidebarData } from '@/components/layout/types'
+import { SUPPLY_SECTION_IDS } from '@/features/supply/section-registry'
 import { ROLE } from '@/lib/roles'
 
 /**
@@ -123,6 +125,12 @@ export function useSidebarData(): SidebarData {
             title: t('Channels'),
             url: '/channels',
             icon: Radio,
+          },
+          {
+            title: t('Supplier Center'),
+            url: '/supply/key-review',
+            activeUrls: SUPPLY_SECTION_IDS.map((section) => `/supply/${section}`),
+            icon: Store,
           },
           {
             title: t('Models'),
