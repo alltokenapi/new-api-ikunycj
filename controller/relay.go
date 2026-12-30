@@ -743,7 +743,8 @@ func executeTaskSubmissionWith(
 		// A transport or upstream server error can occur after a queue accepted the job.
 		storeBeforeReply := c.Request.URL.Path == constant.ArkVideoTaskPath ||
 			channel.Type == constant.ChannelTypeModelink || channel.Type == constant.ChannelTypeBytePlusVideo ||
-			constant.IsRavenzoneVideoResource(channel.Type, channel.GetBaseURL())
+			constant.IsRavenzoneVideoResource(channel.Type, channel.GetBaseURL()) ||
+			constant.IsWanAPIResource(channel.GetBaseURL()) || constant.IsArtsMCPResource(channel.GetBaseURL())
 		if storeBeforeReply && taskErr.StatusCode >= http.StatusInternalServerError {
 			diagnostics.attemptFailed(retryParam.GetRetry()+1, channel, taskErr, false)
 			break
@@ -803,6 +804,9 @@ func executeTaskSubmissionWith(
 	task := model.InitTask(result.Platform, relayInfo)
 	task.PrivateData.Execution = service.TaskExecutionSnapshotFromContext(c)
 	task.PrivateData.UpstreamTaskID = result.UpstreamTaskID
+	if req, reqErr := relaycommon.GetTaskRequest(c); reqErr == nil {
+		task.PrivateData.CallbackURL = strings.TrimSpace(req.CallbackURL)
+	}
 	task.PrivateData.BillingSource = relayInfo.BillingSource
 	task.PrivateData.SubscriptionId = relayInfo.SubscriptionId
 	task.PrivateData.TokenId = relayInfo.TokenId
@@ -903,7 +907,7 @@ func presentTaskSubmission(c *gin.Context, outcome *taskSubmissionOutcome) {
 		diagnostics.present(outcome.Task, "native_stream")
 		return
 	}
-	if c.Request.URL.Path == constant.ArkVideoTaskPath {
+	if c.Request != nil && c.Request.URL.Path == constant.ArkVideoTaskPath {
 		diagnostics.present(outcome.Task, "ark_submit")
 		c.JSON(http.StatusOK, gin.H{"id": outcome.Task.TaskID})
 		return
@@ -913,9 +917,20 @@ func presentTaskSubmission(c *gin.Context, outcome *taskSubmissionOutcome) {
 		modelink.WriteSubmitted(c, outcome.Task)
 		return
 	}
-	if constant.IsRavenzoneVideoResource(outcome.RelayInfo.ChannelType, outcome.RelayInfo.ChannelBaseUrl) {
+	channelType := 0
+	channelBaseUrl := ""
+	if outcome.RelayInfo != nil && outcome.RelayInfo.ChannelMeta != nil {
+		channelType = outcome.RelayInfo.ChannelType
+		channelBaseUrl = outcome.RelayInfo.ChannelBaseUrl
+	}
+	if constant.IsRavenzoneVideoResource(channelType, channelBaseUrl) {
 		diagnostics.present(outcome.Task, "ravenzone_submit")
 		doubao.WriteSubmitted(c, outcome.RelayInfo)
+		return
+	}
+	if constant.IsWanAPIResource(channelBaseUrl) || constant.IsArtsMCPResource(channelBaseUrl) {
+		diagnostics.present(outcome.Task, "wan_submit")
+		c.JSON(http.StatusOK, gin.H{"id": outcome.Task.TaskID, "task_id": outcome.Task.TaskID, "object": "video", "model": outcome.Task.Properties.OriginModelName, "status": "queued", "created_at": outcome.Task.CreatedAt})
 		return
 	}
 	otherRatios := outcome.RelayInfo.PriceData.OtherRatios()

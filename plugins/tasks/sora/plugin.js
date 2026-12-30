@@ -10,7 +10,31 @@ export const meta = {
   version: "1.1.0",
   channelTypes: [55, 1], // OpenAI-type channels natively serve sora with the same wire format
   author: { name: "QuantumNous" },
-  models: ["sora-2", "sora-2-pro"],
+  models: [
+    "sora-2",
+    "sora-2-pro",
+    "seedance-2.6",
+    "seedance-2.6-flash",
+    "seedance-2.5",
+    "seedance-2.5-flash",
+    "seedance-2.0",
+    "seedance-2.0-fast",
+    "seedance-2.0-mini",
+    "happywan",
+    "happywan-prime",
+    "wan3.0",
+    "wan3.0-video",
+    "wan3.0-video-nsfw",
+    "wan3.0-video-prime-nsfw",
+    "wan3.0-video-prime",
+    "kling-video-4.5-preview",
+    "kling-video-4.0",
+    "kling-video-4.0-flash",
+    "kling-3.0",
+    "kling-3.0-omni",
+    "kling-3.0-turbo",
+    "magi-2",
+  ],
   fetchMode: "per_task",
   // A New API gateway serves /v1/videos as a host protocol, so no URL changes.
   upstreams: ["vendor", "new_api"],
@@ -38,6 +62,142 @@ export const meta = {
 
 function trimmed(value) {
   return String(value || "").trim();
+}
+
+function httpsHost(baseUrl) {
+  const match = /^https:\/\/([^\/?#]+)(?:[\/?#]|$)/.exec(trimmed(baseUrl));
+  if (!match) return "";
+  const authority = match[1];
+  if (authority.indexOf("@") >= 0) return "";
+  return authority.toLowerCase();
+}
+
+function isWanAPIBase(baseUrl) {
+  return httpsHost(baseUrl) === "api.wanapi.app";
+}
+
+function isArtsMCPBase(baseUrl) {
+  return httpsHost(baseUrl) === "ai.artsmcp.com";
+}
+
+function wanGenerationURL(baseUrl, upstreamModel) {
+  if (upstreamModel !== "wan3.0-video" && upstreamModel !== "wan3.0-video-prime") {
+    throw new Error('unsupported WanAPI upstream model "' + String(upstreamModel || "") + '"');
+  }
+  return trimmed(baseUrl).replace(/\/+$/, "") + "/wan/v1/" + upstreamModel + "/generation";
+}
+
+function buildWanBody(ctx) {
+  const req = ctx.requestBody || {};
+  const upstream = ctx.upstreamModel || ctx.model;
+  const body = { prompt: req.prompt, nsfw_checker: true };
+  for (const field of [
+    "first_frame",
+    "last_frame",
+    "reference_images",
+    "reference_videos",
+    "reference_audios",
+    "resolution",
+    "ratio",
+    "audio",
+    "seed",
+    "prompt_extend",
+    "file",
+    "link",
+  ]) {
+    if (Object.prototype.hasOwnProperty.call(req, field)) body[field] = req[field];
+  }
+  if (Array.isArray(req.images) && req.images.length) {
+    if (Object.prototype.hasOwnProperty.call(body, "first_frame") || body.reference_images !== undefined)
+      throw new Error("use either images or native image fields");
+    body.reference_images = req.images;
+  }
+  let duration = 0;
+  if (req.seconds !== undefined && req.seconds !== null && req.seconds !== "") {
+    const raw = trimmed(req.seconds);
+    if (!/^-?\d+$/.test(raw)) throw new Error("invalid video duration");
+    duration = parseInt(raw, 10);
+  } else if (req.duration !== undefined && req.duration !== null && req.duration !== "") {
+    duration = Number(req.duration);
+    if (!Number.isInteger(duration)) throw new Error("invalid video duration");
+  }
+  if (duration === 0) duration = 5;
+  if (duration < 2 || duration > 30) throw new Error("WanAPI duration must be between 2 and 30 seconds");
+  body.duration = duration;
+  if (trimmed(req.size) && body.resolution === undefined) {
+    const size = trimmed(req.size);
+    if (size === "480p" || size === "720p" || size === "1080p") {
+      body.resolution = size;
+    } else if (size === "1280x720" || size === "720x1280") {
+      body.resolution = "720p";
+      if (body.ratio === undefined) body.ratio = size === "720x1280" ? "9:16" : "16:9";
+    } else {
+      throw new Error('unsupported WanAPI video size "' + size + '"');
+    }
+  }
+  if (ctx.model === "wan3.0-video-nsfw" || ctx.model === "wan3.0-video-prime-nsfw") body.nsfw_checker = false;
+  return { body, upstream };
+}
+
+function wanVideoURL(body) {
+  const artifact = body || {};
+  if (Array.isArray(artifact.videos) && typeof artifact.videos[0] === "string" && artifact.videos[0]) return artifact.videos[0];
+  return "";
+}
+
+function artsMcpVideoURL(body) {
+  const artifact = body || {};
+  if (typeof artifact.video_url === "string" && artifact.video_url) return artifact.video_url;
+  if (typeof artifact.url === "string" && artifact.url) return artifact.url;
+  if (Array.isArray(artifact.data) && artifact.data[0] && typeof artifact.data[0].url === "string" && artifact.data[0].url)
+    return artifact.data[0].url;
+  return "";
+}
+
+function isExternalVideoBase(baseUrl) {
+  return isWanAPIBase(baseUrl) || isArtsMCPBase(baseUrl);
+}
+
+function providerModelMapping(model) {
+  if (model === "wan3.0") return "wan3.0-video";
+  if (model === "wan3.0-video-nsfw") return "wan3.0-video";
+  if (model === "wan3.0-video-prime-nsfw") return "wan3.0-video-prime";
+  return model;
+}
+
+function multipartRequest(ctx) {
+  const fields = {};
+  const files = [];
+  const onlyInputReference = (ctx.files || []).every(function (file) {
+    return file.field === "input_reference";
+  });
+  const names = Object.keys(ctx.body.fields || {});
+  if ((ctx.model === "sora-2" || ctx.model === "sora-2-pro") || onlyInputReference) {
+    for (const name of names) {
+      const values = ctx.body.fields[name] || [];
+      if (values.length > 1) throw new Error(name + " must be provided once");
+      fields[name] = values[0];
+    }
+    for (const file of ctx.files || []) {
+      if (file.field !== "input_reference") throw new Error("unexpected file field: " + file.field);
+      if (files.some(function (item) { return item.field === "input_reference"; })) throw new Error("input_reference must be provided once");
+      files.push(file);
+    }
+  } else {
+    for (const name of names) fields[name] = (ctx.body.fields[name] || [])[0];
+    for (const file of ctx.files || []) files.push(file);
+  }
+  if (fields.metadata !== undefined) {
+    let parsed;
+    try {
+      parsed = JSON.parse(fields.metadata);
+    } catch (e) {
+      throw new Error("metadata must be a JSON object string");
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("metadata must be a JSON object string");
+    fields.metadata = parsed;
+  }
+  return { fields, files };
 }
 
 function responsesInput(req) {
@@ -95,8 +255,42 @@ function requestValues(req, model) {
 export function buildSubmitRequest(ctx) {
   const req = ctx.requestBody || {};
   if (!String(req.prompt || "").trim()) throw new Error("field prompt is required");
-  const action = ctx.action === "remix" ? "remix" : ctx.action;
   const headers = { Authorization: "Bearer " + ctx.apiKey };
+  if (isWanAPIBase(ctx.baseUrl)) {
+    const built = buildWanBody(ctx);
+    headers["Content-Type"] = "application/json";
+    return {
+      url: wanGenerationURL(ctx.baseUrl, built.upstream),
+      method: "POST",
+      headers,
+      body: built.body,
+    };
+  }
+  const action = ctx.action === "remix" ? "remix" : ctx.action;
+  if (isArtsMCPBase(ctx.baseUrl)) {
+    const upstream = providerModelMapping(ctx.upstreamModel || ctx.model);
+    if (action === "remix") {
+      headers["Content-Type"] = "application/json";
+      return { url: ctx.baseUrl.replace(/\/+$/, "") + "/v1/videos/" + ctx.originTaskId + "/remix", method: "POST", headers, body: requestValues(req, upstream), action };
+    }
+    if ((ctx.files || []).length) {
+      const parts = [];
+      const values = Object.assign({}, req, { model: upstream });
+      for (const key of Object.keys(values)) {
+        if (key === "callback_url") continue;
+        if (values[key] !== undefined && values[key] !== null && typeof values[key] !== "object") parts.push({ name: key, value: values[key] });
+      }
+      if (values.metadata && typeof values.metadata === "object" && !Array.isArray(values.metadata)) {
+        parts.push({ name: "metadata", value: JSON.stringify(values.metadata) });
+      }
+      for (const file of ctx.files) parts.push({ name: file.field, fileRef: file.ref, filename: file.filename });
+      return { url: ctx.baseUrl.replace(/\/+$/, "") + "/v1/video/generations", method: "POST", headers, bodyType: "multipart", parts };
+    }
+    const body = requestValues(req, upstream);
+    delete body.callback_url;
+    headers["Content-Type"] = "application/json";
+    return { url: ctx.baseUrl.replace(/\/+$/, "") + "/v1/video/generations", method: "POST", headers, body };
+  }
   if (action === "remix") {
     headers["Content-Type"] = "application/json";
     return { url: ctx.baseUrl + "/v1/videos/" + ctx.originTaskId + "/remix", method: "POST", headers, body: requestValues(req, ctx.upstreamModel), action };
@@ -119,6 +313,11 @@ export function buildSubmitRequest(ctx) {
 
 export function parseSubmitResponse(ctx, resp) {
   const body = resp.body || {};
+  if (isWanAPIBase(ctx.baseUrl)) {
+    const taskInfo = body.task_info || {};
+    if (!taskInfo.id) throw new Error("missing WanAPI task ID");
+    return { taskId: taskInfo.id, taskData: body };
+  }
   const taskId = body.id || body.task_id;
   if (!taskId) throw new Error("task_id is empty");
   return { taskId, taskData: body };
@@ -127,9 +326,12 @@ export function parseSubmitResponse(ctx, resp) {
 export function extractUsage(ctx) {
   if (ctx.action === "remix") return {};
   const req = ctx.requestBody || {};
-  let seconds = Number(req.seconds || req.duration || 4);
-  if (!Number.isFinite(seconds) || seconds <= 0) seconds = 4;
-  return { seconds: Math.min(seconds, 3600), size: req.size || "720x1280" };
+  const isWan = isWanAPIBase(ctx.baseUrl);
+  let seconds = Number(req.seconds || req.duration || (isWan ? 5 : 4));
+  if (!Number.isFinite(seconds) || seconds <= 0) seconds = isWan ? 5 : 4;
+  const validSizes = ["720x1280", "1280x720", "1792x1024", "1024x1792"];
+  const size = validSizes.includes(req.size) ? req.size : "720x1280";
+  return { seconds: Math.min(seconds, 3600), size };
 }
 
 export function extractUsageOnComplete(task, taskResult, body) {
@@ -142,33 +344,95 @@ export function extractUsageOnComplete(task, taskResult, body) {
 }
 
 export function buildQueryRequest(ctx) {
-  return { url: ctx.baseUrl + "/v1/videos/" + ctx.taskId, method: "GET", headers: { Authorization: "Bearer " + ctx.apiKey } };
+  const headers = { Authorization: "Bearer " + ctx.apiKey };
+  if (isWanAPIBase(ctx.baseUrl)) {
+    const upstream = providerModelMapping(ctx.upstreamModel || ctx.model);
+    return {
+      url: wanGenerationURL(ctx.baseUrl, upstream) + "/" + encodeURIComponent(ctx.taskId),
+      method: "GET",
+      headers,
+    };
+  }
+  if (isArtsMCPBase(ctx.baseUrl)) {
+    return {
+      url: trimmed(ctx.baseUrl).replace(/\/+$/, "") + "/v1/video/generations/" + encodeURIComponent(ctx.taskId),
+      method: "GET",
+      headers,
+    };
+  }
+  return { url: ctx.baseUrl + "/v1/videos/" + ctx.taskId, method: "GET", headers };
 }
 
 export function parseTaskResult(ctx, body) {
+  if (isWanAPIBase(ctx.baseUrl || "")) {
+    const payload = body || {};
+    const status = payload.task_info && payload.task_info.status;
+    switch (status) {
+      case "pending":
+        return { status: "QUEUED" };
+      case "processing":
+        return { status: "IN_PROGRESS" };
+      case "completed": {
+        const url = wanVideoURL(payload);
+        if (!url) throw new Error("missing WanAPI video URL");
+        return { status: "SUCCESS", url };
+      }
+      case "failed":
+        return { status: "FAILURE", reason: "upstream video generation failed" };
+      default:
+        throw new Error('unknown WanAPI task status "' + String(status === undefined ? "" : status) + '"');
+    }
+  }
   const statuses = {
     queued: "QUEUED",
     pending: "QUEUED",
     processing: "IN_PROGRESS",
     in_progress: "IN_PROGRESS",
     completed: "SUCCESS",
+    succeeded: "SUCCESS",
+    success: "SUCCESS",
     failed: "FAILURE",
     cancelled: "FAILURE",
+    canceled: "FAILURE",
   };
   const mapped = statuses[body.status];
   const result = { status: mapped || "UNKNOWN" };
   if (!mapped) result.reason = "unrecognized status: " + String(body.status || "");
   if (body.progress > 0 && body.progress < 100) result.progress = body.progress + "%";
+  if (mapped === "SUCCESS" && isArtsMCPBase(ctx.baseUrl || "")) {
+    const url = artsMcpVideoURL(body);
+    if (url) result.url = url;
+  }
   if (result.status === "FAILURE") result.reason = body.error && body.error.message ? body.error.message : "task failed";
   return result;
 }
 
 export function listArtifacts(task) {
-  return task.status === "SUCCESS" ? [{ key: "video", type: "video" }] : [];
+  if (task.status !== "SUCCESS") return [];
+  if (task.data && typeof task.data === "object" && !Array.isArray(task.data)) {
+    if (task.data.task_info && task.data.task_info.id) {
+      return wanVideoURL(task.data) ? [{ key: "video", type: "video" }] : [];
+    }
+    if ("video_url" in task.data || (Array.isArray(task.data.data) && task.data.data[0] && task.data.data[0].url)) {
+      return artsMcpVideoURL(task.data) ? [{ key: "video", type: "video" }] : [];
+    }
+  }
+  return [{ key: "video", type: "video" }];
 }
 
 export function buildContentRequest(ctx) {
   if (ctx.artifactKey !== "video") throw new Error("artifact_not_found");
+  const baseUrl = ctx.baseUrl || "";
+  if (isWanAPIBase(baseUrl)) {
+    const url = wanVideoURL(ctx.data);
+    if (!url) throw new Error("artifact_not_found");
+    return { url: url, method: ctx.clientRequest.method, credentialless: true };
+  }
+  if (isArtsMCPBase(baseUrl)) {
+    const url = artsMcpVideoURL(ctx.data);
+    if (!url) throw new Error("artifact_not_found");
+    return { url: url, method: ctx.clientRequest.method, credentialless: true };
+  }
   return {
     url: ctx.baseUrl + "/v1/videos/" + encodeURIComponent(ctx.upstreamTaskId) + "/content",
     method: ctx.clientRequest.method,
@@ -279,30 +543,55 @@ protocols.openai_video = {
     };
     const req = {};
     const fields = ctx.body.fields || {};
-    for (const name of Object.keys(fields)) {
-      req[name] = first(name);
-    }
-    let hasInputReferenceFile = false;
-    for (const file of ctx.body.files || []) {
-      if (file.field !== "input_reference") throw new Error("unexpected file field: " + file.field);
-      if (hasInputReferenceFile) throw new Error("input_reference must be provided once");
-      hasInputReferenceFile = true;
-    }
-    if (req.metadata !== undefined) {
-      let parsed;
-      try {
-        parsed = JSON.parse(req.metadata);
-      } catch (e) {
-        throw new Error("metadata must be a JSON object string");
+    const fileFields = (ctx.body.files || []).map(function (file) {
+      return file.field;
+    });
+    const soraMultipart = fields.model === undefined || fields.model === "sora-2" || fields.model === "sora-2-pro" || ctx.model === "sora-2" || ctx.model === "sora-2-pro";
+    if (soraMultipart) {
+      for (const name of Object.keys(fields)) {
+        req[name] = first(name);
       }
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("metadata must be a JSON object string");
-      req.metadata = parsed;
+      let hasInputReferenceFile = false;
+      for (const file of ctx.body.files || []) {
+        if (file.field !== "input_reference") throw new Error("unexpected file field: " + file.field);
+        if (hasInputReferenceFile) throw new Error("input_reference must be provided once");
+        hasInputReferenceFile = true;
+      }
+      if (req.metadata !== undefined) {
+        let parsed;
+        try {
+          parsed = JSON.parse(req.metadata);
+        } catch (e) {
+          throw new Error("metadata must be a JSON object string");
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("metadata must be a JSON object string");
+        req.metadata = parsed;
+      }
+    } else {
+      for (const name of Object.keys(fields)) {
+        req[name] = (fields[name] || [])[0];
+      }
+      if (req.metadata !== undefined) {
+        let parsed;
+        try {
+          parsed = JSON.parse(req.metadata);
+        } catch (e) {
+          throw new Error("metadata must be a JSON object string");
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("metadata must be a JSON object string");
+        req.metadata = parsed;
+      }
+      if (fileFields.length) req.__files = fileFields;
     }
+    if (req.__files) delete req.__files;
     if (req.seconds !== undefined) req.seconds = Number(req.seconds);
     else if (req.duration !== undefined) req.seconds = Number(req.duration);
     const seconds = req.seconds === undefined ? req.duration : req.seconds;
     if (seconds !== undefined && (!Number.isFinite(Number(seconds)) || Number(seconds) <= 0 || Number(seconds) > 3600))
       throw new Error("seconds must be between 1 and 3600");
+    const hasInputReferenceFile = (ctx.body.files || []).some(function (file) {
+      return file.field === "input_reference";
+    });
     return {
       kind: "submit",
       model: ctx.model,
@@ -311,7 +600,21 @@ protocols.openai_video = {
     };
   },
   render: function (ctx, task) {
-    if (task.data && typeof task.data === "object" && !Array.isArray(task.data)) return task.data;
+    if (task.data && typeof task.data === "object" && !Array.isArray(task.data)) {
+      const data = task.data;
+      if ((data.task_info && data.task_info.id) || data.object === "video.generation") {
+        const statuses = { NOT_START: "queued", SUBMITTED: "queued", QUEUED: "queued", IN_PROGRESS: "in_progress", SUCCESS: "completed", FAILURE: "failed" };
+        const output = {
+          id: task.task_id || task.id,
+          object: "video",
+          model: (task.properties || {}).origin_model_name || task.model || "",
+          status: statuses[task.status] || "unknown",
+          created_at: Number(task.created_at || 0),
+        };
+        return output;
+      }
+      return data;
+    }
     return legacyRenderers.openai_video(task);
   },
 };
