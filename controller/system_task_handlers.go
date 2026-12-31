@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/supply"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 )
 
@@ -22,6 +23,36 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(modelUpdateHandler{})
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
 	service.RegisterSystemTaskHandler(asyncTaskPollHandler{})
+	service.RegisterSystemTaskHandler(supplySyncHandler{})
+}
+
+// supplySyncHandler runs one supplier-center sync tick: drain manual sync jobs
+// and sync upstreams whose refresh interval elapsed (see Supply Center design).
+type supplySyncHandler struct{}
+
+func (supplySyncHandler) Type() string { return model.SystemTaskTypeSupplySync }
+
+func (supplySyncHandler) Enabled() bool { return supply.GetSupplySetting().SyncEnabled }
+
+func (supplySyncHandler) Interval() time.Duration {
+	secs := supply.GetSupplySetting().TickIntervalSeconds
+	if secs <= 0 {
+		secs = 60
+	}
+	return time.Duration(secs) * time.Second
+}
+
+func (supplySyncHandler) NewPayload() any { return nil }
+
+func (supplySyncHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	summary := supply.RunSyncTickSafe(ctx)
+	status := model.SystemTaskStatusSucceeded
+	var runErr error
+	if summary.Failed > 0 && summary.Synced == 0 {
+		status = model.SystemTaskStatusFailed
+		runErr = fmt.Errorf("supply sync: %d upstream(s) failed", summary.Failed)
+	}
+	finishSystemTaskHandler(task, runnerID, status, summary, runErr)
 }
 
 // channelTestHandler runs the scheduled "test all channels" job. Enablement and

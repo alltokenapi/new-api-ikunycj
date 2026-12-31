@@ -17,12 +17,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { useCallback } from 'react'
+import { type ReactNode, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
+import { Bills } from './components/bills'
+import { KeyReview } from './components/key-review'
+import { ModelGaps } from './components/model-gaps'
+import { Suppliers } from './components/suppliers'
 import { SupplyTabPlaceholder } from './components/supply-tab-placeholder'
 import {
   SUPPLY_DEFAULT_SECTION,
@@ -43,6 +47,19 @@ export function SupplyCenter() {
       ? params.section
       : SUPPLY_DEFAULT_SECTION
   const meta = getSupplySectionMeta(activeSection)
+
+  let sectionContent: ReactNode
+  if (activeSection === 'key-review') {
+    sectionContent = <KeyReview />
+  } else if (activeSection === 'bills') {
+    sectionContent = <Bills />
+  } else if (activeSection === 'model-gaps') {
+    sectionContent = <ModelGaps />
+  } else if (activeSection === 'suppliers') {
+    sectionContent = <Suppliers />
+  } else {
+    sectionContent = <SupplyTabPlaceholder titleKey={meta.titleKey} />
+  }
 
   const handleSectionChange = useCallback(
     (section: string) => {
@@ -69,9 +86,7 @@ export function SupplyCenter() {
               ))}
             </TabsList>
           </Tabs>
-          <div className='min-h-0 flex-1'>
-            <SupplyTabPlaceholder titleKey={meta.titleKey} />
-          </div>
+          <div className='min-h-0 flex-1'>{sectionContent}</div>
         </div>
       </SectionPageLayout.Content>
     </SectionPageLayout>

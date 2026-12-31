@@ -129,7 +129,9 @@ export function useSidebarData(): SidebarData {
           {
             title: t('Supplier Center'),
             url: '/supply/key-review',
-            activeUrls: SUPPLY_SECTION_IDS.map((section) => `/supply/${section}`),
+            activeUrls: SUPPLY_SECTION_IDS.map(
+              (section) => `/supply/${section}`
+            ),
             icon: Store,
           },
           {

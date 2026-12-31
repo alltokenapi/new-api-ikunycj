@@ -54,6 +54,21 @@ func TestMain(m *testing.M) {
 		&SystemInstance{},
 		&SystemTask{},
 		&SystemTaskLock{},
+		&SupplyUpstream{},
+		&SupplyUpstreamGroup{},
+		&SupplyUpstreamModel{},
+		&SupplyUpstreamChannel{},
+		&SupplyBinding{},
+		&SupplyUsageReading{},
+		&SupplyUsageDelta{},
+		&SupplyUsageDaily{},
+		&SupplyUsageHourly{},
+		&SupplyUsageIssue{},
+		&SupplySupplierProfile{},
+		&SupplyPricePlan{},
+		&SupplyAuditLog{},
+		&SupplySyncJob{},
+		&SupplyLock{},
 	); err != nil {
 		panic("failed to migrate: " + err.Error())
 	}

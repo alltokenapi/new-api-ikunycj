@@ -128,6 +128,10 @@
           "getSiteSectionMeta",
           "getUsageLogsSectionNavItems",
           "isUsageLogsSectionId",
+          "SUPPLY_SECTION_IDS",
+          "SUPPLY_DEFAULT_SECTION",
+          "isSupplySectionId",
+          "getSupplySectionMeta",
           "useSuppressSettingsSectionHeader"
         ]
       }

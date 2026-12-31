@@ -299,6 +299,21 @@ func migrateDB() error {
 		&SystemTaskLock{},
 		&CasbinRule{},
 		&AuthzRole{},
+		&SupplyUpstream{},
+		&SupplyUpstreamGroup{},
+		&SupplyUpstreamModel{},
+		&SupplyUpstreamChannel{},
+		&SupplyBinding{},
+		&SupplyUsageReading{},
+		&SupplyUsageDelta{},
+		&SupplyUsageDaily{},
+		&SupplyUsageHourly{},
+		&SupplyUsageIssue{},
+		&SupplySupplierProfile{},
+		&SupplyPricePlan{},
+		&SupplyAuditLog{},
+		&SupplySyncJob{},
+		&SupplyLock{},
 	)
 	if err != nil {
 		return err
@@ -351,6 +366,21 @@ func migrateDBFast() error {
 		{&SystemInstance{}, "SystemInstance"},
 		{&SystemTask{}, "SystemTask"},
 		{&SystemTaskLock{}, "SystemTaskLock"},
+		{&SupplyUpstream{}, "SupplyUpstream"},
+		{&SupplyUpstreamGroup{}, "SupplyUpstreamGroup"},
+		{&SupplyUpstreamModel{}, "SupplyUpstreamModel"},
+		{&SupplyUpstreamChannel{}, "SupplyUpstreamChannel"},
+		{&SupplyBinding{}, "SupplyBinding"},
+		{&SupplyUsageReading{}, "SupplyUsageReading"},
+		{&SupplyUsageDelta{}, "SupplyUsageDelta"},
+		{&SupplyUsageDaily{}, "SupplyUsageDaily"},
+		{&SupplyUsageHourly{}, "SupplyUsageHourly"},
+		{&SupplyUsageIssue{}, "SupplyUsageIssue"},
+		{&SupplySupplierProfile{}, "SupplySupplierProfile"},
+		{&SupplyPricePlan{}, "SupplyPricePlan"},
+		{&SupplyAuditLog{}, "SupplyAuditLog"},
+		{&SupplySyncJob{}, "SupplySyncJob"},
+		{&SupplyLock{}, "SupplyLock"},
 	}
 	// 动态计算migration数量，确保errChan缓冲区足够大
 	errChan := make(chan error, len(migrations))
