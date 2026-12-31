@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -979,4 +980,28 @@ func TestWanFallbackRespectsGroupPriorityAndPins(t *testing.T) {
 	require.False(t, CanRetryWan(&dto.TaskError{WanRejected: true, NoRetry: true}))
 	require.False(t, CanRetryWan(&dto.TaskError{WanRejected: true, LocalError: true}))
 	require.False(t, CanRetryWan(&dto.TaskError{StatusCode: 429}))
+}
+
+func TestGetMjRequestPathPreservesQueryAndBaseHost(t *testing.T) {
+	tests := []struct {
+		target  string
+		wantURL string
+	}{
+		{"/mj/submit/imagine", "https://mj.example.com/mj/submit/imagine"},
+		{"a.attacker.test://x/mj/submit/imagine", "https://mj.example.com/mj/submit/imagine"},
+		{"/mj-fast/mj/submit/imagine?ref=/mj/1&lang=zh", "https://mj.example.com/mj/submit/imagine?ref=/mj/1&lang=zh"},
+		{"/mj/submit/imagine?mode=/mj-fast&next=/mj/x", "https://mj.example.com/mj/submit/imagine?mode=/mj-fast&next=/mj/x"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.target, func(t *testing.T) {
+			parsedTarget, err := url.ParseRequestURI(tt.target)
+			require.NoError(t, err)
+			requestPath := getMjRequestPath(common.RequestRelativeURL(parsedTarget))
+			got := common.JoinBaseURLAndRequestPath("https://mj.example.com", requestPath)
+			assert.Equal(t, tt.wantURL, got)
+			parsed, err := url.Parse(got)
+			require.NoError(t, err)
+			assert.Equal(t, "mj.example.com", parsed.Host)
+		})
+	}
 }
