@@ -1282,6 +1282,8 @@ func TestDashboardCacheEntryPointHeaders(t *testing.T) {
 		{"/?from=bookmark", "no-store"},
 		{"/index.html", "no-store"},
 		{"/index.html?from=bookmark", "no-store"},
+		{"/logo.png", "no-cache"},
+		{"/favicon.ico", "no-cache"},
 		{"/static/js/index.1234567890.js", "max-age=604800"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {

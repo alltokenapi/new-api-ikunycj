@@ -10,6 +10,10 @@ func Cache() func(c *gin.Context) {
 		switch c.Request.URL.Path {
 		case "/", "/index.html":
 			c.Header("Cache-Control", "no-store")
+		// Brand assets have fixed URLs and are replaced in place between builds;
+		// a long max-age would keep the previous logo in browsers for a week.
+		case "/logo.png", "/favicon.ico", "/favicon-v2.ico":
+			c.Header("Cache-Control", "no-cache")
 		default:
 			c.Header("Cache-Control", "max-age=604800") // one week
 		}
