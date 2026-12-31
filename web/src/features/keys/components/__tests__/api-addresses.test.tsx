@@ -126,6 +126,11 @@ it.each([
     url: window.location.origin,
   },
   {
+    status: { api_info: [], server_address: '' },
+    label: 'Current domain',
+    url: window.location.origin,
+  },
+  {
     status: {
       api_info_enabled: false,
       api_info: [

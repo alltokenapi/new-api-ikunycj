@@ -16,15 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import i18n from 'i18next'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PricingSidebar } from '../components/pricing-sidebar'
 import {
   PricingToolbar,
   type PricingToolbarProps,
 } from '../components/pricing-toolbar'
+import zhCN from '@/i18n/locales/zh.json'
+
 import { filterByQuotaType } from '../lib/filters'
 import type { PricingModel } from '../types'
 
@@ -56,6 +59,10 @@ function toolbarProps(): PricingToolbarProps {
     onClearFilters: vi.fn(),
   }
 }
+
+afterEach(async () => {
+  await act(() => i18n.changeLanguage('en'))
+})
 
 describe('pricing controls', () => {
   it.each<{
@@ -226,6 +233,15 @@ describe('pricing controls', () => {
     render(<PricingSidebar {...toolbarProps()} />)
     expect(screen.queryByText('Groups')).toBeNull()
     expect(screen.queryByText('All Groups')).toBeNull()
+  })
+
+  it('translates the sidebar description in Chinese', async () => {
+    i18n.addResourceBundle('zhCN', 'translation', zhCN.translation, true, true)
+    await act(() => i18n.changeLanguage('zhCN'))
+    render(<PricingSidebar {...toolbarProps()} />)
+    expect(
+      screen.getByText('按供应商、类型和标签细化模型。')
+    ).toBeVisible()
   })
 
   it('counts each model once per filter and updates counts when the catalog changes', () => {
