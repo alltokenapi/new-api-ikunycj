@@ -24,6 +24,7 @@ import { SectionPageLayout } from '@/components/layout'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import { Bills } from './components/bills'
+import { Endpoints } from './components/endpoints'
 import { KeyReview } from './components/key-review'
 import { ModelGaps } from './components/model-gaps'
 import { Suppliers } from './components/suppliers'
@@ -57,6 +58,8 @@ export function SupplyCenter() {
     sectionContent = <ModelGaps />
   } else if (activeSection === 'suppliers') {
     sectionContent = <Suppliers />
+  } else if (activeSection === 'endpoints') {
+    sectionContent = <Endpoints />
   } else {
     sectionContent = <SupplyTabPlaceholder titleKey={meta.titleKey} />
   }
