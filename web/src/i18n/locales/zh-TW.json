@@ -7964,6 +7964,16 @@
     "© 2025 Your Company. All rights reserved.": "© 2025 您的公司。保留所有權利。",
     "、": "、",
     "，": "，",
-    "，and ": "，並"
+    "，and ": "，並",
+    "Per second": "按秒計費",
+    "Pricing details": "計費詳情",
+    "Resolution": "解析度",
+    "With video input": "有參考影片",
+    "Wan bills output seconds plus all reference video seconds at the output resolution.": "Wan 依成片解析度定價。計費時長為成片秒數加上所有參考影片的秒數。",
+    "Seedance bills completion tokens. Only a reference video selects the video input rate.": "Seedance 按實際生成的 Token 數結算。只有傳入參考影片時才適用有參考影片的單價。",
+    "T2V, I2V and R2V without video use the same rate. Images, reference audio and audio output cost no extra.": "文生影片（T2V）、圖生影片（I2V）及不含影片的參考生成（R2V）同價。參考圖片、參考音訊和開啟音訊輸出均不加價。",
+    "We reserve an estimate at submission and adjust it to reported usage. Without usage data the estimate stands.": "提交時預扣預估費用，完成後依實際用量多退少補。缺少有效用量時按預扣金額結算。",
+    "Connect to Modelink video generation services": "接入 Modelink 影片生成服務",
+    "Connect to BytePlus ModelArk services": "接入 BytePlus ModelArk 影片生成服務"
   }
 }

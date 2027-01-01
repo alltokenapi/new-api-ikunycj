@@ -50,6 +50,7 @@ import { useModelSquareFilters } from './lib/use-model-square-filters'
 import {
   getVideoCatalogEntry,
   matchesVideoCatalogName,
+  toSquareModel,
   videoCatalog,
 } from './lib/video-catalog'
 
@@ -96,24 +97,11 @@ export function ModelSquare() {
       ) {
         continue
       }
-      const seedanceName = getSeedanceDisplayName(name)
-      const displayName =
-        getVideoCatalogEntry(seedanceName ?? name)?.name ?? seedanceName
-      const key = displayName ?? name
+      const item = toSquareModel(model)
+      const key = item.display_name ?? name
       const current = catalog.get(key)
       if (current && current.model_name.localeCompare(name) <= 0) continue
-      catalog.set(
-        key,
-        displayName
-          ? {
-              ...model,
-              display_name: displayName,
-              vendor_name: undefined,
-              vendor_icon: undefined,
-              vendor_description: undefined,
-            }
-          : model
-      )
+      catalog.set(key, item)
     }
     return [...catalog.values()]
   }, [pricingModels])
@@ -170,6 +158,7 @@ export function ModelSquare() {
         <VideoCatalogCard
           key={model.model_name}
           entry={entry}
+          model={model}
           onClick={() => setSelectedModelName(model.model_name)}
         />
       )
@@ -373,8 +362,6 @@ export function ModelSquare() {
                         tokenUnit={TOKEN_UNIT}
                         priceRate={priceRate}
                         usdExchangeRate={usdExchangeRate}
-                        showOfficialPrice
-                        discountLabel={discounts[model.model_name]}
                         onClick={() => setSelectedModelName(model.model_name)}
                       />
                     )

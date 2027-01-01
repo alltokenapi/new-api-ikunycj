@@ -157,7 +157,11 @@ function FilterSection(props: FilterSectionProps) {
               <FilterChip
                 key={option.value}
                 option={option}
-                active={isFilterOptionActive(props.value, option.value, allValue)}
+                active={isFilterOptionActive(
+                  props.value,
+                  option.value,
+                  allValue
+                )}
                 onClick={() => props.onChange(option.value)}
               />
             )
@@ -198,6 +202,7 @@ export const PricingSidebar = memo(function PricingSidebar(
     const totals = {
       all: props.models.length,
       token: 0,
+      second: 0,
       request: 0,
       task: 0,
     }
@@ -217,7 +222,12 @@ export const PricingSidebar = memo(function PricingSidebar(
       label: t('All Vendors'),
       count: props.models.length,
     },
-    ...props.vendors
+    ...[
+      ...props.vendors,
+      ...[...counts.vendors.keys()]
+        .filter((name) => !props.vendors.some((v) => v.name === name))
+        .map((name) => ({ name, icon: undefined })),
+    ]
       .map((vendor) => ({
         value: vendor.name,
         label: vendor.name,
@@ -247,6 +257,15 @@ export const PricingSidebar = memo(function PricingSidebar(
       label: quotaTypeLabels[QUOTA_TYPES.TOKEN],
       count: quotas.token,
     },
+    ...(quotas.second
+      ? [
+          {
+            value: QUOTA_TYPES.SECOND,
+            label: quotaTypeLabels[QUOTA_TYPES.SECOND],
+            count: quotas.second,
+          },
+        ]
+      : []),
     {
       value: QUOTA_TYPES.REQUEST,
       label: quotaTypeLabels[QUOTA_TYPES.REQUEST],
@@ -298,8 +317,7 @@ export const PricingSidebar = memo(function PricingSidebar(
     },
     ...orderedEndpointTypes.map((type) => ({
       value: type,
-      label:
-        (endpointTypeLabels as Record<string, string>)[type] ?? type,
+      label: (endpointTypeLabels as Record<string, string>)[type] ?? type,
       count: endpointCounts.get(type),
     })),
   ]

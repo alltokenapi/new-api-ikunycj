@@ -30,10 +30,11 @@ import {
   getDynamicPricingSummary,
   isUnconfiguredTaskUsageModel,
 } from '../lib/dynamic-price'
-import { isTokenBasedModel } from '../lib/model-helpers'
+import { isTokenBasedModel, getDisplayGroupRatio } from '../lib/model-helpers'
 import { withBasePricing } from '../lib/plugin-pricing'
 import { formatPrice, formatRequestPrice } from '../lib/price'
 import { taskPriceLabel, taskUsageUnitLabel } from '../lib/task-price-display'
+import { getVideoPricing, videoRatesForGroup } from '../lib/video-pricing'
 import type { PricingModel, TokenUnit } from '../types'
 
 export type ModelPriceCellOptions = {
@@ -102,7 +103,19 @@ export function ModelPriceCell(props: {
     unit: tokenUnitLabel,
   })
 
-  if (dynamic) {
+  const video = getVideoPricing(props.model)
+  if (video) {
+    const first = videoRatesForGroup(
+      video,
+      model.model_price,
+      getDisplayGroupRatio(model, options.selectedGroup)
+    )[0]
+    metrics = [{ label: first.resolution, value: first.rate }]
+    caption =
+      video.unit === 'USD / second'
+        ? t(video.unit)
+        : `${t(video.unit)} · ${t(video.basis)}`
+  } else if (dynamic) {
     if (dynamic.isSpecialExpression) {
       return (
         <span className='block max-w-full min-w-0'>

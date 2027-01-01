@@ -1,3 +1,7 @@
+import { videoPricing } from '../../pricing/lib/video-pricing'
+import type { PricingModel } from '../../pricing/types'
+import { getSeedanceDisplayName } from './seedance-model'
+
 const sources = {
   doubao:
     'https://console.volcengine.com/ark/region%3Acn-beijing/docs/model-pricing',
@@ -18,6 +22,7 @@ type PriceBasis =
   | 'Video output'
 
 export type VideoCatalogEntry = {
+  vendor?: string
   name: string
   rate: string
   resolution: string
@@ -26,7 +31,7 @@ export type VideoCatalogEntry = {
   source: string
 }
 
-export const videoCatalog: VideoCatalogEntry[] = [
+const baseCatalog: VideoCatalogEntry[] = [
   ...[
     ['2.6', '720p', '70.00', '11.70'],
     ['2.6-Flash', '480p', '31.00', '5.20'],
@@ -66,14 +71,6 @@ export const videoCatalog: VideoCatalogEntry[] = [
   {
     name: 'HappyWan Prime',
     rate: '0.065217',
-    resolution: '480p',
-    unit: 'USD / second',
-    basis: 'Video output',
-    source: sources.modelink,
-  },
-  {
-    name: 'Wan3',
-    rate: '0.043478',
     resolution: '480p',
     unit: 'USD / second',
     basis: 'Video output',
@@ -184,17 +181,30 @@ export const videoCatalog: VideoCatalogEntry[] = [
     basis: 'No video input',
     source: sources.doubao,
   },
-  {
-    name: 'Wan3 Prime',
-    rate: '0.065217',
-    resolution: '480p',
-    unit: 'USD / second',
-    basis: 'Video output',
-    source: sources.modelink,
-  },
 ]
 
-const compact = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '')
+const videoCatalogByName = new Map(
+  baseCatalog.map((entry) => [entry.name, entry])
+)
+for (const pricing of videoPricing.values()) {
+  const row =
+    pricing.rates.find(
+      (rate) => rate.resolution === '720p' && pricing.vendor === 'BytePlus'
+    ) ?? pricing.rates[0]
+  videoCatalogByName.set(pricing.name, {
+    name: pricing.name,
+    vendor: pricing.vendor,
+    unit: pricing.unit,
+    basis: pricing.basis,
+    resolution: row.resolution,
+    rate: row.rate,
+    source: pricing.source,
+  })
+}
+export const videoCatalog = [...videoCatalogByName.values()]
+
+const compact = (name: string) =>
+  name.toLowerCase().replaceAll(/[^a-z0-9]/g, '')
 
 const aliases: Record<string, string> = {
   seedance26: 'seedance26',
@@ -232,10 +242,23 @@ const entriesByName = new Map(
 )
 
 export function getVideoCatalogEntry(name: string) {
-  const key = compact(name)
+  const key = compact(
+    videoPricing.get(name)?.name ?? getSeedanceDisplayName(name) ?? name
+  )
   return entriesByName.get(aliases[key] ?? key)
 }
 
 export function matchesVideoCatalogName(name: string, query: string): boolean {
   return compact(name).includes(compact(query))
+}
+
+export function toSquareModel(model: PricingModel): PricingModel {
+  const entry = getVideoCatalogEntry(model.model_name)
+  const displayName = entry?.name ?? getSeedanceDisplayName(model.model_name)
+  if (!displayName) return model
+  return {
+    ...model,
+    display_name: displayName,
+    vendor_name: model.vendor_name || entry?.vendor,
+  }
 }

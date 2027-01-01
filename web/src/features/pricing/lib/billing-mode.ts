@@ -20,8 +20,10 @@ import type { PricingModel } from '../types'
 import { hasTaskUsageSchema, isDynamicPricingModel } from './dynamic-price'
 import { isTokenBasedModel } from './model-helpers'
 import { withBasePricing } from './plugin-pricing'
+import { getVideoPricing } from './video-pricing'
 
 export type BillingModeLabelKey =
+  | 'Per second'
   | 'Per Request'
   | 'Dynamic Pricing'
   | 'Token-based'
@@ -36,6 +38,8 @@ export function getBillingModeLabelKey(
   if (model.price_unavailable || hasTaskUsageSchema(model)) {
     return 'Task billing'
   }
+  const video = getVideoPricing(listedModel)
+  if (video) return video.unit === 'USD / second' ? 'Per second' : 'Token-based'
   if (isDynamicPricingModel(model)) return 'Dynamic Pricing'
   if (isTokenBasedModel(model)) return 'Token-based'
   return 'Per Request'

@@ -31,6 +31,7 @@ export interface ChannelTypeConfig {
   id: number
   name: string
   icon: string
+  defaultBaseUrl?: string
   requiresOrganization?: boolean
   requiresRegion?: boolean
   supportedModels?: string[]
