@@ -605,6 +605,11 @@ func withVideoResultURL(body []byte, task *model.Task) ([]byte, error) {
 	if raw := task.PublicVideoURL(); raw != "" {
 		return sjson.SetBytes(body, "video_url", raw)
 	}
+	// A provider can return the signed link anywhere in its raw success
+	// payload (including data[].url). Only project the public task fields.
+	if task.Status == model.TaskStatusSuccess {
+		return common.Marshal(task.ToOpenAIVideo())
+	}
 	// Some adapters also emit the provider URL in metadata.
 	body, err := sjson.DeleteBytes(body, "metadata.url")
 	if err != nil {

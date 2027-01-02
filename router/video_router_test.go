@@ -249,6 +249,7 @@ func TestGetOpenAIVideoRouteWanDirectURL(t *testing.T) {
 		wantURL bool
 	}{
 		{"completed", model.TaskStatusSuccess, direct, false},
+		{"fallback", model.TaskStatusSuccess, direct, false},
 		{"enabled", model.TaskStatusSuccess, direct, true},
 		{"queued", model.TaskStatusSubmitted, direct, false},
 		{"running", model.TaskStatusInProgress, direct, false},
@@ -259,7 +260,7 @@ func TestGetOpenAIVideoRouteWanDirectURL(t *testing.T) {
 		{"userinfo", model.TaskStatusSuccess, "https://user:pass@cdn.example/x.mp4", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.name != "completed" {
+			if tc.name != "completed" && tc.name != "fallback" {
 				settings.VideoDirectURLModels = "wan3.0-video-nsfw"
 			}
 			t.Cleanup(func() { settings.VideoDirectURLModels = initial })
@@ -270,6 +271,11 @@ func TestGetOpenAIVideoRouteWanDirectURL(t *testing.T) {
 				PrivateData: model.TaskPrivateData{ResultURL: tc.result, UpstreamTaskID: "private-wan-id"},
 			}
 			task.SetData(map[string]any{"output": map[string]any{"task_id": "private-wan-id", "video_url": direct}})
+			if tc.name == "fallback" {
+				task.Platform = "55"
+				task.Action = "textGenerate"
+				task.SetData(map[string]any{"status": "completed", "data": []any{map[string]any{"url": direct}}})
+			}
 			require.NoError(t, model.DB.Create(task).Error)
 			request := httptest.NewRequest(http.MethodGet, "/v1/videos/"+task.TaskID, nil)
 			request.Header.Set("Authorization", "Bearer sk-wanfetch")
@@ -287,7 +293,7 @@ func TestGetOpenAIVideoRouteWanDirectURL(t *testing.T) {
 			} else {
 				assert.NotContains(t, response, "video_url")
 				assert.NotContains(t, recorder.Body.String(), "Signature=")
-				if tc.name == "completed" {
+				if tc.name == "completed" || tc.name == "fallback" {
 					legacy, err := common.Marshal(relay.TaskModel2Dto(task))
 					require.NoError(t, err)
 					assert.NotContains(t, string(legacy), "cdn.example")
