@@ -122,6 +122,25 @@ func (s *Service) Create(ctx context.Context, in UpsertInput, actorId int64) ([]
 		}
 	}
 
+	// Key 去重：同一次创建中的多个渠道之间、以及与 hub 已有渠道之间，均不允许出现重复 Key。
+	// 多 key 合并渠道（multi_to_single）按单个 key 检查（与主站一致，存储为多行拼接）。
+	usedKeys := map[string]bool{}
+	for _, it := range items {
+		itKeys := uniqueNonEmpty([]string{it.key})
+		if it.isMulti {
+			itKeys = uniqueNonEmpty(splitKeyLines(it.key))
+		}
+		for _, k := range itKeys {
+			if usedKeys[k] {
+				return nil, &KeyConflictError{Msg: "提交的多个渠道中存在重复的 API Key，不允许重复提交"}
+			}
+			usedKeys[k] = true
+		}
+		if err := s.checkHubKeyConflict(ctx, itKeys, 0, in.OwnerId); err != nil {
+			return nil, err
+		}
+	}
+
 	now := time.Now().Unix()
 	created := make([]*model.Channel, 0, len(items))
 	for _, it := range items {
@@ -218,6 +237,11 @@ func (s *Service) Update(ctx context.Context, c *model.Channel, in UpsertInput, 
 		newKey, err := s.mergeKeys(c, f, in.KeyMode)
 		if err != nil {
 			return nil, err
+		}
+		if strings.TrimSpace(newKey) != "" {
+			if err := s.checkHubKeyConflict(ctx, channelKeys(c, newKey), c.Id, c.OwnerId); err != nil {
+				return nil, err
+			}
 		}
 		enc, err := s.Cipher.Encrypt(newKey)
 		if err != nil {
@@ -621,10 +645,26 @@ func (s *Service) pushChannel(ctx context.Context, cli *mainsite.Client, c *mode
 		return fmt.Errorf("渠道 key 解密失败: %v", err)
 	}
 	now := time.Now().Unix()
+	keys := channelKeys(c, key)
+	// hub 内去重兜底（历史数据或并发场景）：同一 Key 不允许存在于多条 hub 渠道。
+	if herr := s.checkHubKeyConflict(ctx, keys, c.Id, c.OwnerId); herr != nil {
+		s.failChannel(c, herr, now)
+		return herr
+	}
 	if c.RemoteChannelId <= 0 {
-		// 幂等：重试前先回查是否上次已创建成功但没拿到 id。
-		if id, ferr := cli.FindChannelIDByName(ctx, c.Name); ferr == nil && id > 0 {
-			c.RemoteChannelId = id
+		attempts := 0
+		if job != nil {
+			attempts = job.Attempts
+		}
+		// 主站去重：已有渠道使用同一 Key（或同名但 Key 不同）则拒绝提交，不新建、不覆盖。
+		// 仅当本次是失败重试（attempts>0）且主站存在同名同 Key 的唯一渠道时，视为上次已创建成功但未回查入库，沿用该渠道（幂等）。
+		adoptId, cerr := s.resolveRemoteConflict(ctx, cli, c.Name, keys, 0, attempts > 0)
+		if cerr != nil {
+			s.failChannel(c, cerr, now)
+			return cerr
+		}
+		if adoptId > 0 {
+			c.RemoteChannelId = adoptId
 		} else {
 			req := BuildCreatePayload(c, key)
 			if err := cli.AddChannel(ctx, req); err != nil {
@@ -641,6 +681,13 @@ func (s *Service) pushChannel(ctx context.Context, cli *mainsite.Client, c *mode
 	} else {
 		// 推送主站：新建后首次更新时带上 key（主站创建时用的就是当前 key），之后仅在 key 变更时带 key。
 		includeKey := c.RemoteKeyVersion == 0 || c.KeyVersion > c.RemoteKeyVersion
+		if includeKey {
+			// 更新 Key 前做主站去重：排除当前渠道自身，其他渠道使用同一 Key 则拒绝。
+			if _, cerr := s.resolveRemoteConflict(ctx, cli, c.Name, keys, c.RemoteChannelId, false); cerr != nil {
+				s.failChannel(c, cerr, now)
+				return cerr
+			}
+		}
 		payload := BuildUpdatePayload(c, key, includeKey)
 		if err := cli.UpdateChannel(ctx, payload); err != nil {
 			s.failChannel(c, err, now)
@@ -801,9 +848,13 @@ func NextRetryDelay(attempts int, baseSec int) time.Duration {
 	return d
 }
 
-// IsRetryable 判断主站调用错误是否值得重试：仅网络错误、超时、5xx（及 429）重试。
+// IsRetryable 判断主站调用错误是否值得重试：仅网络错误、超时、5xx（及 429）重试；
+// Key 重复等业务冲突不重试。
 func IsRetryable(err error) bool {
 	if err == nil {
+		return false
+	}
+	if _, ok := err.(*KeyConflictError); ok {
 		return false
 	}
 	if ae, ok := err.(*mainsite.APIError); ok {

@@ -23,7 +23,6 @@ import {
   TYPE_TO_KEY_PROMPT,
   UNTESTABLE_TYPES,
   getChannelTypeConfig,
-  getDefaultBaseUrl,
 } from '../lib/channelTypes'
 import {
   CHANNEL_FORM_DEFAULT_VALUES,
@@ -405,12 +404,6 @@ export function ChannelFormModal({
   const changeType = (nextType: number) => {
     setForm((f) => {
       const next = { ...f, type: nextType }
-      // 与主站交互一致：切换类型时若默认 Base URL 为空且尚未填写则预填默认地址
-      const def = getDefaultBaseUrl(nextType)
-      const prevDef = getDefaultBaseUrl(f.type)
-      if (def && (!f.base_url.trim() || f.base_url.trim() === prevDef)) {
-        next.base_url = def
-      }
       // 讯飞 (18) 切换时 other 为空自动填 v2.1
       if (nextType === 18 && !f.other.trim()) next.other = 'v2.1'
       // Advanced Custom (58) 切换时初始化一条默认路由
@@ -739,7 +732,7 @@ export function ChannelFormModal({
                 className={`mono ${errClass('base_url')}`}
                 value={form.base_url}
                 onChange={(e) => set('base_url', e.target.value)}
-                placeholder="https://api.openai.com/v1/chat/completions"
+                placeholder="https://your-upstream.example.com/v1/chat/completions"
               />
             </Field>
           )}
@@ -785,13 +778,13 @@ export function ChannelFormModal({
             </Field>
           )}
           {type === 22 && (
-            <Field label="Private Deployment URL" hint="私有部署地址，例如 https://fastgpt.run/api/openapi">
+            <Field label="Private Deployment URL" hint="私有部署地址">
               <input
                 type="text"
                 className="mono"
                 value={form.base_url}
                 onChange={(e) => set('base_url', e.target.value)}
-                placeholder="https://fastgpt.run/api/openapi"
+                placeholder="https://..."
               />
             </Field>
           )}
@@ -802,7 +795,7 @@ export function ChannelFormModal({
                 className={`mono ${errClass('base_url')}`}
                 value={form.base_url}
                 onChange={(e) => set('base_url', e.target.value)}
-                placeholder="https://api.sunoapi.org"
+                placeholder="https://..."
               />
             </Field>
           )}
@@ -842,17 +835,20 @@ export function ChannelFormModal({
             <Field label="VolcEngine Base URL *">
               <select
                 value={
-                  ['https://ark.cn-beijing.volces.com', 'https://ark.ap-southeast.bytepluses.com'].includes(
-                    form.base_url.trim(),
-                  ) || !form.base_url.trim()
-                    ? form.base_url.trim() || 'https://ark.cn-beijing.volces.com'
-                    : '__custom__'
+                  !form.base_url.trim()
+                    ? ''
+                    : ['https://ark.cn-beijing.volces.com', 'https://ark.ap-southeast.bytepluses.com'].includes(
+                          form.base_url.trim(),
+                        )
+                      ? form.base_url.trim()
+                      : '__custom__'
                 }
                 onChange={(e) => {
-                  if (e.target.value === '__custom__') set('base_url', '')
+                  if (e.target.value === '__custom__' || e.target.value === '') set('base_url', '')
                   else set('base_url', e.target.value)
                 }}
               >
+                <option value="">请选择或填写</option>
                 <option value="https://ark.cn-beijing.volces.com">https://ark.cn-beijing.volces.com</option>
                 <option value="https://ark.ap-southeast.bytepluses.com">https://ark.ap-southeast.bytepluses.com</option>
                 <option value="__custom__">自定义…</option>
@@ -866,7 +862,7 @@ export function ChannelFormModal({
                   className={`mono mt8 ${errClass('base_url')}`}
                   value={form.base_url}
                   onChange={(e) => set('base_url', e.target.value)}
-                  placeholder="https://ark.cn-beijing.volces.com"
+                  placeholder="https://..."
                 />
               )}
             </Field>
@@ -887,7 +883,7 @@ export function ChannelFormModal({
               full
               hint={
                 typeConfig.hints?.baseUrl ||
-                '留空使用默认地址；不要带 /v1 或结尾斜杠（除特殊类型外）'
+                '填写上游 API 地址；不要带 /v1 或结尾斜杠（除特殊类型外）'
               }
             >
               <input
@@ -895,7 +891,7 @@ export function ChannelFormModal({
                 className="mono"
                 value={form.base_url}
                 onChange={(e) => set('base_url', e.target.value)}
-                placeholder={getDefaultBaseUrl(type) || 'https://...'}
+                placeholder="https://..."
               />
               {baseUrlTrailingV1 && (
                 <span className="err-text">Base URL 通常不应以 /v1 结尾，请确认上游要求</span>

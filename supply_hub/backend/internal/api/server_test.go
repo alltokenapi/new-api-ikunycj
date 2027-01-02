@@ -73,7 +73,8 @@ func (f *fakeMainSite) handler() http.Handler {
 		kw := r.URL.Query().Get("keyword")
 		items := []map[string]any{}
 		for _, ch := range f.channels {
-			if kw == "" || strings.Contains(ch.Name, kw) {
+			// 与 new-api model.SearchChannels 一致：name LIKE %kw% OR key = kw（key 整列精确匹配）。
+			if kw == "" || strings.Contains(ch.Name, kw) || ch.Key == kw {
 				items = append(items, map[string]any{"id": ch.Id, "name": ch.Name, "used_quota": ch.UsedQuota})
 			}
 		}
@@ -1521,5 +1522,140 @@ func TestChannelTestPerModelAnyPass(t *testing.T) {
 	r = e.do(rootTok, http.MethodPost, fmt.Sprintf("/api/channels/%d/push", chId), nil)
 	if r.Status != 200 || !r.Success {
 		t.Fatalf("push after any-model pass: %d %s", r.Status, r.Message)
+	}
+}
+
+// 主站 Key 去重：提交渠道时，若主站已有渠道使用同一 Key（不论名称），或主站已有同名渠道但 Key 不同，
+// 则推送失败（不重试）且不在主站新建渠道；更新渠道为已占用 Key 同样失败。
+func TestPushRejectsDuplicateKeyOnMainSite(t *testing.T) {
+	e := newTestEnv(t)
+	e.seedSuperAdmin("root", "rootpass123")
+	rootTok := e.login("root", "rootpass123")
+	e.do(rootTok, http.MethodPut, "/api/main-site", map[string]any{"endpoint": e.mainSrv.URL, "admin_token": "tok", "admin_user_id": 1})
+
+	ctx := context.Background()
+	// 主站已有渠道（其他供应商/人工在 new-api 中添加）：key=sk-taken，名称不相关
+	e.mainSite.channels[500] = &remoteChannel{Id: 500, Name: "preexisting", Type: 1, Key: "sk-taken", Status: 1}
+
+	u := &model.User{Username: "l1", PasswordHash: "x", Role: model.RoleSupplierL1, Status: 1}
+	_ = e.repos.Users.Create(ctx, u)
+
+	// 1) 同 Key 不同名：hub 创建可以成功（hub 内无冲突），但推送主站失败
+	r := e.do(rootTok, http.MethodPost, "/api/channels", map[string]any{
+		"owner_id": u.Id, "name": "hub-ch", "type": 1, "base_url": "http://x", "key": "sk-taken", "models": "gpt-4o-mini",
+	})
+	if !r.Success {
+		t.Fatalf("hub create should succeed: %s", r.Message)
+	}
+	ch := decodeData[struct{ Id int64 }](t, r)
+	c, _ := e.repos.Channels.GetByID(ctx, ch.Id)
+	c.Status = model.ChannelTested
+	c.LastTestOk = 1
+	_ = e.repos.Channels.Update(ctx, c)
+
+	r = e.do(rootTok, http.MethodPost, fmt.Sprintf("/api/channels/%d/push", ch.Id), nil)
+	if r.Status != 200 {
+		t.Fatalf("push enqueue: %d %s", r.Status, r.Message)
+	}
+	jobs, _ := e.repos.PushJobs.ListByChannel(ctx, ch.Id, 10)
+	job := jobs[0]
+	err := e.chSvc.ExecuteJob(ctx, job)
+	if err == nil || channel.IsRetryable(err) || !strings.Contains(err.Error(), "preexisting") {
+		t.Fatalf("expected non-retryable key conflict, got %v", err)
+	}
+	if _, exists := e.mainSite.channels[501]; exists {
+		t.Fatalf("must not create remote channel on conflict")
+	}
+	got, _ := e.repos.Channels.GetByID(ctx, ch.Id)
+	if got.RemoteChannelId != 0 || !strings.Contains(got.RemoteSyncError, "preexisting") {
+		t.Fatalf("channel should record conflict: remote=%d err=%q", got.RemoteChannelId, got.RemoteSyncError)
+	}
+
+	// 2) 主站同名但 Key 不同：推送失败
+	e.mainSite.channels[600] = &remoteChannel{Id: 600, Name: "same-name", Type: 1, Key: "sk-other", Status: 1}
+	r = e.do(rootTok, http.MethodPost, "/api/channels", map[string]any{
+		"owner_id": u.Id, "name": "same-name", "type": 1, "base_url": "http://x", "key": "sk-new-key", "models": "gpt-4o-mini",
+	})
+	ch2 := decodeData[struct{ Id int64 }](t, r)
+	c2, _ := e.repos.Channels.GetByID(ctx, ch2.Id)
+	c2.Status = model.ChannelTested
+	c2.LastTestOk = 1
+	_ = e.repos.Channels.Update(ctx, c2)
+	j := &model.PushJob{ChannelId: ch2.Id, Action: model.PushActionCreate, State: model.PushStatePending, CreatedAt: 1, UpdatedAt: 1}
+	_ = e.repos.PushJobs.Create(ctx, j)
+	err = e.chSvc.ExecuteJob(ctx, j)
+	if err == nil || channel.IsRetryable(err) || !strings.Contains(err.Error(), "同名") {
+		t.Fatalf("expected same-name conflict, got %v", err)
+	}
+	if _, exists := e.mainSite.channels[601]; exists {
+		t.Fatalf("must not create remote channel on same-name conflict")
+	}
+
+	// 3) 正常渠道推送成功后，把 key 改成主站单独存在的渠道正在使用的 key：更新推送同样被拒
+	e.mainSite.channels[700] = &remoteChannel{Id: 700, Name: "remote-only", Type: 1, Key: "sk-remote-taken", Status: 1}
+	r = e.do(rootTok, http.MethodPost, "/api/channels", map[string]any{
+		"owner_id": u.Id, "name": "ok-ch", "type": 1, "base_url": "http://x", "key": "sk-ok-key", "models": "gpt-4o-mini",
+	})
+	ch3 := decodeData[struct{ Id int64 }](t, r)
+	c3, _ := e.repos.Channels.GetByID(ctx, ch3.Id)
+	c3.Status = model.ChannelTested
+	c3.LastTestOk = 1
+	_ = e.repos.Channels.Update(ctx, c3)
+	j3 := &model.PushJob{ChannelId: ch3.Id, Action: model.PushActionCreate, State: model.PushStatePending, CreatedAt: 1, UpdatedAt: 1}
+	_ = e.repos.PushJobs.Create(ctx, j3)
+	if err := e.chSvc.ExecuteJob(ctx, j3); err != nil {
+		t.Fatalf("normal push should succeed: %v", err)
+	}
+	c3, _ = e.repos.Channels.GetByID(ctx, ch3.Id)
+	if c3.RemoteChannelId == 0 {
+		t.Fatalf("remote id missing after push")
+	}
+
+	// 另一个 hub 渠道（sk-other-key）先推送到主站
+	r = e.do(rootTok, http.MethodPost, "/api/channels", map[string]any{
+		"owner_id": u.Id, "name": "second-ch", "type": 1, "base_url": "http://x", "key": "sk-other-key", "models": "gpt-4o-mini",
+	})
+	ch4 := decodeData[struct{ Id int64 }](t, r)
+	c4, _ := e.repos.Channels.GetByID(ctx, ch4.Id)
+	c4.Status = model.ChannelTested
+	c4.LastTestOk = 1
+	_ = e.repos.Channels.Update(ctx, c4)
+	j4 := &model.PushJob{ChannelId: ch4.Id, Action: model.PushActionCreate, State: model.PushStatePending, CreatedAt: 1, UpdatedAt: 1}
+	_ = e.repos.PushJobs.Create(ctx, j4)
+	if err := e.chSvc.ExecuteJob(ctx, j4); err != nil {
+		t.Fatalf("second push should succeed: %v", err)
+	}
+	// 改成主站单独渠道使用的 key（hub 内无冲突，可保存），推送更新时被主站去重拦截
+	c4, _ = e.repos.Channels.GetByID(ctx, ch4.Id)
+	newEnc, _ := e.server.Cipher.Encrypt("sk-remote-taken")
+	c4.KeyEnc = newEnc
+	c4.KeyVersion++
+	_ = e.repos.Channels.Update(ctx, c4)
+	j4b := &model.PushJob{ChannelId: ch4.Id, Action: model.PushActionUpdate, State: model.PushStatePending, CreatedAt: 1, UpdatedAt: 1}
+	_ = e.repos.PushJobs.Create(ctx, j4b)
+	err = e.chSvc.ExecuteJob(ctx, j4b)
+	if err == nil || channel.IsRetryable(err) || !strings.Contains(err.Error(), "remote-only") {
+		t.Fatalf("expected update key conflict, got %v", err)
+	}
+	// 主站原渠道 key 未被改写
+	if e.mainSite.channels[c4.RemoteChannelId].Key != "sk-other-key" {
+		t.Fatalf("remote key should remain unchanged, got %q", e.mainSite.channels[c4.RemoteChannelId].Key)
+	}
+
+	// 4) 更新渠道时排除自身：仅改名字带 key 不应判冲突
+	c3, _ = e.repos.Channels.GetByID(ctx, ch3.Id)
+	req := map[string]any{"name": "ok-ch-renamed", "type": 1, "base_url": "http://x", "models": "gpt-4o-mini", "key": "sk-ok-key"}
+	r = e.do(rootTok, http.MethodPut, fmt.Sprintf("/api/channels/%d", ch3.Id), req)
+	if !r.Success {
+		t.Fatalf("update same key on same channel should keep hub conflict check passing: %s", r.Message)
+	}
+	c3, _ = e.repos.Channels.GetByID(ctx, ch3.Id)
+	c3.Status = model.ChannelTested
+	c3.LastTestOk = 1
+	_ = e.repos.Channels.Update(ctx, c3)
+	j3b := &model.PushJob{ChannelId: ch3.Id, Action: model.PushActionUpdate, State: model.PushStatePending, CreatedAt: 1, UpdatedAt: 1}
+	_ = e.repos.PushJobs.Create(ctx, j3b)
+	if err := e.chSvc.ExecuteJob(ctx, j3b); err != nil {
+		t.Fatalf("update own key should not conflict with itself: %v", err)
 	}
 }

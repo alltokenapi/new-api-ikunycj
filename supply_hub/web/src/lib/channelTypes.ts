@@ -120,7 +120,7 @@ export type AddMode = (typeof ADD_MODE_OPTIONS)[number]['value']
 
 export const FIELD_PLACEHOLDERS = {
   NAME: '例如：OpenAI GPT-4 Production',
-  BASE_URL: '留空使用默认地址',
+  BASE_URL: '填写上游 API 地址',
   KEY: 'API Key（批量模式下每行一个）',
   MODELS: '逗号分隔的模型名，例如 gpt-4o,gpt-4o-mini',
   GROUP: '可访问该渠道的用户分组，逗号分隔',
@@ -140,7 +140,6 @@ export const FIELD_PLACEHOLDERS = {
 export interface ChannelTypeConfig {
   id: number
   name: string
-  defaultBaseUrl?: string
   requiresOrganization?: boolean
   requiresRegion?: boolean
   hints?: {
@@ -155,10 +154,8 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   1: {
     id: 1,
     name: CHANNEL_TYPES[1],
-    defaultBaseUrl: 'https://api.openai.com',
     requiresOrganization: true,
     hints: {
-      baseUrl: '默认：https://api.openai.com',
       key: '格式：sk-...',
       models: 'gpt-4,gpt-4-turbo,gpt-3.5-turbo',
     },
@@ -176,7 +173,6 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   14: {
     id: 14,
     name: CHANNEL_TYPES[14],
-    defaultBaseUrl: 'https://api.anthropic.com',
     hints: {
       key: '格式：sk-ant-...',
       models: 'claude-3-opus,claude-3-sonnet,claude-3-haiku',
@@ -203,7 +199,6 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   43: {
     id: 43,
     name: CHANNEL_TYPES[43],
-    defaultBaseUrl: 'https://api.deepseek.com',
     hints: {
       key: 'DeepSeek API Key',
       models: 'deepseek-chat,deepseek-coder',
@@ -212,7 +207,6 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   20: {
     id: 20,
     name: CHANNEL_TYPES[20],
-    defaultBaseUrl: 'https://openrouter.ai/api',
     hints: {
       key: 'OpenRouter API Key',
       models: '使用 OpenRouter 的模型 ID',
@@ -221,11 +215,9 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   56: {
     id: 56,
     name: CHANNEL_TYPES[56],
-    defaultBaseUrl: 'https://api.replicate.com',
     hints: {
       key: 'Replicate API Token',
       models: 'Replicate 模型 ID',
-      baseUrl: '默认：https://api.replicate.com',
     },
   },
   58: {
@@ -243,9 +235,6 @@ export function getChannelTypeConfig(type: number): ChannelTypeConfig {
   return CHANNEL_TYPE_CONFIGS[type] || { id: type, name: CHANNEL_TYPES[type] || 'Unknown' }
 }
 
-export function getDefaultBaseUrl(type: number): string {
-  return CHANNEL_TYPE_CONFIGS[type]?.defaultBaseUrl || ''
-}
 
 export const MODEL_FETCHABLE_TYPES = new Set([
   1, 4, 14, 17, 20, 23, 24, 25, 26, 27, 31, 34, 35, 40, 42, 43, 47, 48,
