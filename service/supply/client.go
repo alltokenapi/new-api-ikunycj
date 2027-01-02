@@ -124,7 +124,7 @@ func NormalizeEndpoint(raw string, allowPrivate bool) (string, error) {
 		return "", errors.New("上游端点缺少主机名")
 	}
 	privateHost := host == "localhost" || strings.HasSuffix(host, ".localhost")
-	if ip := net.ParseIP(host); ip != nil && common.IsPrivateIP(ip) {
+	if ip := net.ParseIP(host); ip != nil && upstreamIPForbidden(ip) {
 		privateHost = true
 	}
 	if scheme == "http" && !allowPrivate {
@@ -134,6 +134,18 @@ func NormalizeEndpoint(raw string, allowPrivate bool) (string, error) {
 		return "", errors.New("上游端点指向内网或回环地址，默认禁止；如确需本地联调，请开启 allow_private_upstream 或设置环境变量 SUPPLY_ALLOW_PRIVATE_UPSTREAM=true")
 	}
 	return scheme + "://" + strings.ToLower(u.Host), nil
+}
+
+// upstreamIPForbidden 判断上游端点 IP 是否属于内网、回环、链路本地或保留地址。
+func upstreamIPForbidden(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if common.IsPrivateIP(ip) || ip.IsPrivate() || ip.IsUnspecified() || ip.IsMulticast() {
+		return true
+	}
+	_, cgnat, _ := net.ParseCIDR("100.64.0.0/10")
+	return cgnat.Contains(ip)
 }
 
 // ---- 客户端 ----
@@ -190,6 +202,35 @@ func NewUpstreamClient(cfg UpstreamClientConfig) (*UpstreamClient, error) {
 		TLSHandshakeTimeout:   timeout,
 		ResponseHeaderTimeout: timeout,
 		ExpectContinueTimeout: time.Second,
+	}
+	if !cfg.AllowPrivate && !cfg.SkipEndpointRule {
+		// 建连时按解析结果拦截内网/回环地址：覆盖域名指向内网、DNS 重绑定等情况。
+		dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+		transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			var dialErr error
+			for _, ip := range ips {
+				if upstreamIPForbidden(ip.IP) {
+					continue
+				}
+				conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.IP.String(), port))
+				if err == nil {
+					return conn, nil
+				}
+				dialErr = err
+			}
+			if dialErr != nil {
+				return nil, dialErr
+			}
+			return nil, fmt.Errorf("上游域名 %s 解析到内网或回环地址，默认禁止；如确需本地联调，请开启 allow_private_upstream 或设置环境变量 SUPPLY_ALLOW_PRIVATE_UPSTREAM=true", host)
+		}
 	}
 	if common.TLSInsecureSkipVerify {
 		transport.TLSClientConfig = common.InsecureTLSConfig

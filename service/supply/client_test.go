@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -331,4 +332,35 @@ func TestRedactErrorTruncates(t *testing.T) {
 	msg := RedactError(wrapUpstreamErr(ErrUpstreamServer, 500, string(long)))
 	assert.LessOrEqual(t, len(msg), 520)
 	assert.NotContains(t, msg, "tok")
+}
+
+func TestClientDialBlocksHostnameResolvingToPrivate(t *testing.T) {
+	// "localhost." 带尾点会绕过 NormalizeEndpoint 的字面量判断，但解析结果是回环地址，
+	// 必须在建连阶段被拦截。
+	c, err := NewUpstreamClient(UpstreamClientConfig{
+		Endpoint: "https://localhost.",
+		Token:    "tok",
+		Timeout:  3 * time.Second,
+	})
+	require.NoError(t, err)
+	tr, ok := c.httpClient.Transport.(*http.Transport)
+	require.True(t, ok)
+	_, err = tr.DialContext(context.Background(), "tcp", "localhost.:443")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "内网或回环")
+
+	_, err = c.Self(context.Background())
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrUpstreamNetwork)
+
+	// 开启 allow_private_upstream 后不再安装该拦截（正常走系统拨号）。
+	c2, err := NewUpstreamClient(UpstreamClientConfig{
+		Endpoint:     "https://localhost.:3000",
+		Token:        "tok",
+		AllowPrivate: true,
+	})
+	require.NoError(t, err)
+	tr2, ok := c2.httpClient.Transport.(*http.Transport)
+	require.True(t, ok)
+	assert.Nil(t, tr2.DialContext)
 }
