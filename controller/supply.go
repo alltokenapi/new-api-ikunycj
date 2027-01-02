@@ -106,14 +106,14 @@ func GetSupplyUpstream(c *gin.Context) {
 }
 
 type supplyUpstreamUpsertRequest struct {
-	Name               string `json:"name"`
-	Endpoint           string `json:"endpoint"`
-	AuthType           string `json:"auth_type"`
-	Token              string `json:"token"`
-	UserIdHeader       int64  `json:"user_id_header"`
-	MinIntervalSeconds int    `json:"min_interval_seconds"`
-	Mode               string `json:"mode"`
-	Remark             string `json:"remark"`
+	Name               string  `json:"name"`
+	Endpoint           string  `json:"endpoint"`
+	AuthType           string  `json:"auth_type"`
+	Token              string  `json:"token"`
+	UserIdHeader       int64   `json:"user_id_header"`
+	MinIntervalSeconds *int    `json:"min_interval_seconds"`
+	Mode               string  `json:"mode"`
+	Remark             *string `json:"remark"`
 	// DefaultChannelSetting 上游默认建渠道设置（白名单字段，见设计 §4.4）
 	DefaultChannelSetting map[string]any `json:"default_channel_setting"`
 	// SkipValidationOnUpdate 仅更新本地元数据时使用（如只改 remark/mode）
@@ -213,7 +213,7 @@ func CreateSupplyUpstream(c *gin.Context) {
 		common.ApiErrorMsg(c, err.Error())
 		return
 	}
-	if req.MinIntervalSeconds < 0 || req.MinIntervalSeconds > 86400 {
+	if req.MinIntervalSeconds != nil && (*req.MinIntervalSeconds < 0 || *req.MinIntervalSeconds > 86400) {
 		common.ApiErrorMsg(c, "最小同步间隔应在 0~86400 秒之间")
 		return
 	}
@@ -247,6 +247,14 @@ func CreateSupplyUpstream(c *gin.Context) {
 		common.ApiErrorMsg(c, err.Error())
 		return
 	}
+	minIntervalSeconds := 0
+	if req.MinIntervalSeconds != nil {
+		minIntervalSeconds = *req.MinIntervalSeconds
+	}
+	remark := ""
+	if req.Remark != nil {
+		remark = *req.Remark
+	}
 	now := common.GetTimestamp()
 	u := &model.SupplyUpstream{
 		Name:                  req.Name,
@@ -262,8 +270,8 @@ func CreateSupplyUpstream(c *gin.Context) {
 		RemoteUserId:          self.Id,
 		RemoteUsername:        self.Username,
 		RemoteRole:            self.Role,
-		MinIntervalSeconds:    req.MinIntervalSeconds,
-		Remark:                req.Remark,
+		MinIntervalSeconds:    minIntervalSeconds,
+		Remark:                remark,
 		CreatedBy:             supplyActorId(c),
 		CreatedAt:             now,
 		UpdatedAt:             now,
@@ -324,7 +332,7 @@ func UpdateSupplyUpstream(c *gin.Context) {
 		}
 		mode = m
 	}
-	if req.MinIntervalSeconds < 0 || req.MinIntervalSeconds > 86400 {
+	if req.MinIntervalSeconds != nil && (*req.MinIntervalSeconds < 0 || *req.MinIntervalSeconds > 86400) {
 		common.ApiErrorMsg(c, "最小同步间隔应在 0~86400 秒之间")
 		return
 	}
@@ -418,8 +426,12 @@ func UpdateSupplyUpstream(c *gin.Context) {
 	u.Name = newName
 	u.AuthType = authType
 	u.Mode = mode
-	u.MinIntervalSeconds = req.MinIntervalSeconds
-	u.Remark = req.Remark
+	if req.MinIntervalSeconds != nil {
+		u.MinIntervalSeconds = *req.MinIntervalSeconds
+	}
+	if req.Remark != nil {
+		u.Remark = *req.Remark
+	}
 	u.DefaultChannelSetting = defaultSettingJSON
 	if err := model.UpdateSupplyUpstream(u); err != nil {
 		common.ApiError(c, err)
