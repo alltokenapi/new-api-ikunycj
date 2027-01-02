@@ -1,8 +1,16 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../lib/api'
 import type { Channel } from '../lib/types'
-import { ErrorBanner, Field, Modal, Notice } from './ui'
+import { ErrorBanner, Field, Notice } from './ui'
 import { AdvancedCustomEditor } from './AdvancedCustomEditor'
+import {
+  BoxesIcon,
+  ChannelIcon,
+  ChevronDownIcon,
+  KeyRoundIcon,
+  ServerIcon,
+  SettingsIcon,
+} from './icons'
 import {
   ADD_MODE_OPTIONS,
   CHANNEL_STATUS,
@@ -118,14 +126,179 @@ function KeyValueChips({
   )
 }
 
-function Section({ title, children, defaultOpen = true }: { title: string; children: ReactNode; defaultOpen?: boolean }) {
-  const [open, setOpen] = useState(defaultOpen)
+// 表单分区：主站 ChannelMutateDrawer 的 SideDrawerSection 风格（图标 + 标题 + 说明，始终展开）。
+function Section({
+  id,
+  title,
+  description,
+  icon,
+  children,
+}: {
+  id: string
+  title: string
+  description?: string
+  icon: ReactNode
+  children: ReactNode
+}) {
   return (
-    <div className="form-section">
-      <button type="button" className="form-section-head" onClick={() => setOpen((v) => !v)}>
-        <span>{open ? '▾' : '▸'} {title}</span>
+    <section id={id} className="cf-section">
+      <div className="cf-section-head">
+        <span className="cf-section-icon">{icon}</span>
+        <div className="cf-section-copy">
+          <h3 className="cf-section-title">{title}</h3>
+          {description && <p className="cf-section-desc">{description}</p>}
+        </div>
+      </div>
+      <div className="cf-section-body">{children}</div>
+    </section>
+  )
+}
+
+// 高级设置内部的子分区（对应主站左导航 Advanced 的嵌套子项）。
+function SubSection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section id={id} className="cf-subsection">
+      <h4 className="cf-subtitle">{title}</h4>
+      {children}
+    </section>
+  )
+}
+
+// 开关：主站表单里的 Switch（纯 CSS，不依赖组件库）。
+function Switch({
+  checked,
+  onChange,
+  disabled,
+  label,
+}: {
+  checked: boolean
+  onChange: (next: boolean) => void
+  disabled?: boolean
+  label: string
+}) {
+  return (
+    <label className="cf-switch">
+      <input
+        type="checkbox"
+        role="switch"
+        aria-label={label}
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span className="cf-switch-track" />
+      <span className="cf-switch-thumb" />
+    </label>
+  )
+}
+
+function SwitchRow({
+  label,
+  description,
+  checked,
+  onChange,
+  disabled,
+}: {
+  label: string
+  description?: string
+  checked: boolean
+  onChange: (next: boolean) => void
+  disabled?: boolean
+}) {
+  return (
+    <div className="cf-switch-row">
+      <div className="cf-switch-copy">
+        <div className="cf-switch-label">{label}</div>
+        {description && <div className="cf-switch-desc">{description}</div>}
+      </div>
+      <Switch checked={checked} onChange={onChange} disabled={disabled} label={label} />
+    </div>
+  )
+}
+
+// 渠道类型选择：主站 Combobox 的简化版（可搜索，不引入依赖）。
+function ChannelTypeCombobox({ value, onChange }: { value: number; onChange: (next: number) => void }) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDocDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDocDown)
+    return () => document.removeEventListener('mousedown', onDocDown)
+  }, [open])
+
+  const selected = CHANNEL_TYPE_OPTIONS.find((o) => o.value === value)
+  const q = query.trim().toLowerCase()
+  const filtered = q
+    ? CHANNEL_TYPE_OPTIONS.filter((o) => `${o.label} ${o.value}`.toLowerCase().includes(q))
+    : CHANNEL_TYPE_OPTIONS
+
+  return (
+    <div
+      className="cf-combo"
+      ref={rootRef}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && open) {
+          e.stopPropagation()
+          setOpen(false)
+        }
+      }}
+    >
+      <button
+        type="button"
+        className="cf-combo-trigger"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((v) => !v)
+          setQuery('')
+        }}
+      >
+        <span className="cf-combo-value">
+          {selected ? selected.label : '渠道类型'} <span className="muted">({value})</span>
+        </span>
+        <ChevronDownIcon size={16} className="muted" />
       </button>
-      {open && <div className="form-section-body">{children}</div>}
+      {open && (
+        <div className="cf-combo-pop">
+          <input
+            type="text"
+            autoFocus
+            className="cf-combo-search"
+            placeholder="搜索渠道类型…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <ul role="listbox" aria-label="渠道类型">
+            {filtered.map((o) => (
+              <li key={o.value}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={o.value === value}
+                  className={`cf-combo-option ${o.value === value ? 'active' : ''}`}
+                  onClick={() => {
+                    onChange(o.value)
+                    setOpen(false)
+                  }}
+                >
+                  <span>
+                    {o.label} <span className="muted">({o.value})</span>
+                  </span>
+                  {UNTESTABLE_TYPES.has(o.value) && (
+                    <span className="cf-combo-hint">不支持自动测试</span>
+                  )}
+                </button>
+              </li>
+            ))}
+            {filtered.length === 0 && <li className="cf-combo-empty">没有匹配的渠道类型</li>}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }
@@ -303,79 +476,230 @@ export function ChannelFormModal({
 
   const errClass = (field: string) => (errorField === field ? 'field-error' : '')
 
+  // ── 抽屉外壳 / 左导航 / 滚动定位（对齐主站 ChannelMutateDrawer） ──
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const [activeSection, setActiveSection] = useState('cf-section-basic')
+  const showPassthrough = [1, 14, 57].includes(type)
+  type FormNavItem = {
+    id: string
+    title: string
+    description?: string
+    icon: ReactNode
+    children?: { id: string; title: string }[]
+  }
+  const navItems: FormNavItem[] = [
+    { id: 'cf-section-basic', title: '基本信息', description: '渠道类型、名称与状态', icon: <ServerIcon size={16} /> },
+    { id: 'cf-section-credentials', title: '凭证', description: '接入地址与 API Key', icon: <KeyRoundIcon size={16} /> },
+    { id: 'cf-section-models', title: '模型与分组', description: '可用模型与分组', icon: <BoxesIcon size={16} /> },
+    {
+      id: 'cf-section-advanced',
+      title: '高级设置',
+      description: '覆盖、透传与探测',
+      icon: <SettingsIcon size={16} />,
+      children: [
+        { id: 'cf-section-advanced-general', title: '优先级与覆盖' },
+        { id: 'cf-section-extra', title: '渠道额外设置' },
+        ...(showPassthrough ? [{ id: 'cf-section-passthrough', title: '字段透传控制' }] : []),
+        ...(supportsModelFetch ? [{ id: 'cf-section-upstream', title: '上游模型探测' }] : []),
+      ],
+    },
+  ]
+  const allSectionIds = navItems.flatMap((item) => [item.id, ...(item.children?.map((c) => c.id) ?? [])])
+
+  const scrollToSection = (id: string) => {
+    const root = bodyRef.current
+    const el = root?.querySelector<HTMLElement>(`#${id}`)
+    if (!el) return
+    setActiveSection(id)
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  const handleBodyScroll = () => {
+    const root = bodyRef.current
+    if (!root) return
+    const rootTop = root.getBoundingClientRect().top
+    let current = allSectionIds[0]
+    for (const id of allSectionIds) {
+      const el = root.querySelector<HTMLElement>(`#${id}`)
+      if (el && el.getBoundingClientRect().top - rootTop <= 140) current = id
+    }
+    if (root.scrollTop + root.clientHeight >= root.scrollHeight - 4) {
+      current = allSectionIds[allSectionIds.length - 1]
+    }
+    setActiveSection(current)
+  }
+
+  useEffect(() => {
+    setActiveSection('cf-section-basic')
+    bodyRef.current?.scrollTo({ top: 0 })
+  }, [type])
+
+  // 校验失败时错误提示在抽屉顶部，把滚动位置带回去，避免用户看不到原因。
+  useEffect(() => {
+    if (error) bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [error])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      document.body.style.overflow = prevOverflow
+    }
+  }, [onClose])
+
   return (
-    <Modal
-      title={isEdit ? `编辑渠道：${channel!.name}` : '新建渠道'}
-      onClose={onClose}
-      footer={
-        <>
-          <button className="btn" onClick={onClose}>
-            取消
-          </button>
-          <button className="btn primary" disabled={busy} onClick={() => void submit()}>
-            {busy ? '保存中…' : isEdit ? '保存' : '创建'}
-          </button>
-        </>
-      }
+    <div
+      className="cf-overlay"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
     >
-      <ErrorBanner error={error} />
-      {isEdit && (
-        <Notice kind="info">
-          当前 key：<span className="mono">••••{channel!.key_hint}</span>
-          {channel!.is_multi_key ? `（多 key，共 ${channel!.multi_key_size} 个）` : ''}
-          {channel!.remote_channel_id > 0 ? '，已推送主站' : ''}。编辑时 key 留空表示不变；修改 key 或影响连通的字段后需重新测试才能再次同步。
-        </Notice>
-      )}
+      <aside className="cf-drawer" role="dialog" aria-modal="true" aria-label={isEdit ? '编辑渠道' : '新建渠道'}>
+        <header className="cf-header">
+          <div className="cf-header-main">
+            <span className="cf-title-icon">
+              <ChannelIcon size={20} />
+            </span>
+            <div className="cf-title-copy">
+              <h2 className="cf-title">
+                {isEdit ? '编辑渠道' : '新建渠道'}
+                <span className="cf-title-sub">{typeConfig.name}</span>
+              </h2>
+              <p className="cf-header-desc">
+                {isEdit
+                  ? `更新渠道「${channel!.name}」的配置，完成后点击保存。`
+                  : '填写渠道所需信息，保存后即可测试连通性并提交主站。'}
+              </p>
+            </div>
+          </div>
+          <button type="button" className="cf-close" onClick={onClose} aria-label="关闭">
+            ✕
+          </button>
+        </header>
 
-      {/* 基本信息 */}
-      <div className="form-grid">
-        <Field label="渠道类型 *">
-          <select value={type} onChange={(e) => changeType(Number(e.target.value))}>
-            {CHANNEL_TYPE_OPTIONS.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label} ({t.value}){UNTESTABLE_TYPES.has(t.value) ? ' - 不支持自动测试' : ''}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="渠道名称 *" hint="同一归属下唯一">
-          <input
-            type="text"
-            className={errClass('name')}
-            value={form.name}
-            onChange={(e) => set('name', e.target.value)}
-            placeholder={FIELD_PLACEHOLDERS.NAME}
-            autoFocus
-          />
-        </Field>
-        {type === 1 && (
-          <Field label="OpenAI Organization（可选）" hint={typeConfig.hints?.baseUrl}>
-            <input
-              type="text"
-              value={form.openai_organization}
-              onChange={(e) => set('openai_organization', e.target.value)}
-              placeholder="org-..."
-            />
-          </Field>
-        )}
-        {!isEdit && (
-          <Field label="创建后状态">
-            <select
-              value={form.status === CHANNEL_STATUS.MANUAL_DISABLED ? 2 : 1}
-              onChange={(e) => set('status', Number(e.target.value))}
+        <div className="cf-body" ref={bodyRef} onScroll={handleBodyScroll}>
+          <ErrorBanner error={error} />
+          {isEdit && (
+            <Notice kind="info">
+              当前 key：<span className="mono">••••{channel!.key_hint}</span>
+              {channel!.is_multi_key ? `（多 key，共 ${channel!.multi_key_size} 个）` : ''}
+              {channel!.remote_channel_id > 0 ? '，已推送主站' : ''}。编辑时 key 留空表示不变；修改 key 或影响连通的字段后需重新测试才能再次同步。
+            </Notice>
+          )}
+
+          <div className="cf-cols">
+            <nav className="cf-nav" aria-label="渠道表单导航">
+              <div className="cf-nav-card">
+                <span className="cf-nav-card-icon">
+                  <ChannelIcon size={18} />
+                </span>
+                <div className="min-w-0">
+                  <div className="cf-nav-card-title">{typeConfig.name}</div>
+                  <div className="cf-nav-card-sub">{isEdit ? '编辑渠道' : '新建渠道'}</div>
+                </div>
+              </div>
+              <div className="cf-nav-list">
+                {navItems.map((item) => {
+                  const childActive = !!item.children?.some((c) => c.id === activeSection)
+                  const active = activeSection === item.id || childActive
+                  return (
+                    <div key={item.id}>
+                      <button
+                        type="button"
+                        className={`cf-nav-item ${active ? 'active' : ''}`}
+                        aria-current={active ? 'true' : undefined}
+                        onClick={() => scrollToSection(item.id)}
+                      >
+                        <span className="cf-nav-item-icon">{item.icon}</span>
+                        <span className="cf-nav-item-copy">
+                          <span className="cf-nav-item-title">{item.title}</span>
+                          {item.description && <span className="cf-nav-item-desc">{item.description}</span>}
+                        </span>
+                      </button>
+                      {item.children && (
+                        <div className="cf-nav-children">
+                          {item.children.map((child) => (
+                            <button
+                              key={child.id}
+                              type="button"
+                              className={`cf-nav-child ${activeSection === child.id ? 'active' : ''}`}
+                              aria-current={activeSection === child.id ? 'true' : undefined}
+                              onClick={() => scrollToSection(child.id)}
+                            >
+                              {child.title}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </nav>
+
+            <form
+              id="channel-form"
+              className="cf-form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void submit()
+              }}
             >
-              <option value={1}>启用</option>
-              <option value={2}>禁用</option>
-            </select>
-          </Field>
-        )}
-      </div>
+              {/* 基本信息 */}
+              <Section
+                id="cf-section-basic"
+                title="基本信息"
+                description="渠道类型、名称与可用性。"
+                icon={<ServerIcon size={16} />}
+              >
+                <div className="form-grid">
+                  <Field label="渠道类型 *">
+                    <ChannelTypeCombobox value={type} onChange={changeType} />
+                  </Field>
+                  <Field label="渠道名称 *" hint="同一归属下唯一">
+                    <input
+                      type="text"
+                      className={errClass('name')}
+                      value={form.name}
+                      onChange={(e) => set('name', e.target.value)}
+                      placeholder={FIELD_PLACEHOLDERS.NAME}
+                      autoFocus
+                    />
+                  </Field>
+                  {type === 1 && (
+                    <Field label="OpenAI Organization（可选）" hint={typeConfig.hints?.baseUrl}>
+                      <input
+                        type="text"
+                        value={form.openai_organization}
+                        onChange={(e) => set('openai_organization', e.target.value)}
+                        placeholder="org-..."
+                      />
+                    </Field>
+                  )}
+                </div>
+                {!isEdit && (
+                  <SwitchRow
+                    label="创建后启用"
+                    description="关闭后以禁用状态创建（status=2），之后可在列表中再启用。"
+                    checked={form.status !== CHANNEL_STATUS.MANUAL_DISABLED}
+                    onChange={(v) => set('status', v ? CHANNEL_STATUS.ENABLED : CHANNEL_STATUS.MANUAL_DISABLED)}
+                  />
+                )}
+              </Section>
 
-      {typeWarning && <Notice kind="warn">{typeWarning}</Notice>}
-
-      {/* API Access */}
-      <Section title="API Access">
-        {typeWarning && <div className="small muted" style={{ marginBottom: 8 }}>{typeWarning}</div>}
+              {/* 凭证 */}
+              <Section
+                id="cf-section-credentials"
+                title="凭证"
+                description="接入地址、API Key 与创建方式。"
+                icon={<KeyRoundIcon size={16} />}
+              >
+                {typeWarning && <Notice kind="warn">{typeWarning}</Notice>}
         <div className="form-grid">
           {type === 3 && (
             <>
@@ -694,9 +1018,22 @@ export function ChannelFormModal({
       </Section>
 
       {/* Models & Groups */}
-      <Section title="Models & Groups">
+      <Section
+        id="cf-section-models"
+        title="模型与分组"
+        description="可用模型、分组与模型重定向。"
+        icon={<BoxesIcon size={16} />}
+      >
         <div className={errClass('models')}>
-          <Field label="模型列表 *" hint={typeConfig.hints?.models || '逗号分隔；点击候选即可加入输入框，也可手动输入'}>
+          <Field
+            label={
+              <>
+                模型列表 *
+                <span className="cf-count">{csvInputToArray(form.models).length} 个已选</span>
+              </>
+            }
+            hint={typeConfig.hints?.models || '逗号分隔；点击候选即可加入输入框，也可手动输入'}
+          >
             <KeyValueChips
               options={typeModels[String(type)] || []}
               selected={csvInputToArray(form.models)}
@@ -728,8 +1065,14 @@ export function ChannelFormModal({
       </Section>
 
       {/* Advanced Settings */}
-      <Section title="Advanced Settings" defaultOpen={false}>
-        <div className="form-grid">
+      <Section
+        id="cf-section-advanced"
+        title="高级设置"
+        description="优先级、覆盖规则、额外设置、字段透传与上游模型探测。"
+        icon={<SettingsIcon size={16} />}
+      >
+        <SubSection id="cf-section-advanced-general" title="优先级与覆盖">
+          <div className="form-grid">
           <Field label="优先级 priority" hint="数值越大越优先">
             <input type="number" value={form.priority} onChange={(e) => set('priority', Number(e.target.value))} />
           </Field>
@@ -744,16 +1087,14 @@ export function ChannelFormModal({
               placeholder={FIELD_PLACEHOLDERS.TEST_MODEL}
             />
           </Field>
-          <Field label="自动禁用 auto_ban">
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={form.auto_ban === 1}
-                onChange={(e) => set('auto_ban', e.target.checked ? 1 : 0)}
-              />
-                主站自动禁用异常渠道
-            </label>
-          </Field>
+          <div className="full">
+            <SwitchRow
+              label="自动禁用 auto_ban"
+              description="主站自动禁用异常渠道"
+              checked={form.auto_ban === 1}
+              onChange={(v) => set('auto_ban', v ? 1 : 0)}
+            />
+          </div>
           <Field label="标签 tag（可选）">
             <input type="text" value={form.tag} onChange={(e) => set('tag', e.target.value)} placeholder={FIELD_PLACEHOLDERS.TAG} />
           </Field>
@@ -813,10 +1154,10 @@ export function ChannelFormModal({
             />
           </Field>
         </div>
-      </Section>
+        </SubSection>
 
       {/* Channel Extra Settings */}
-      <Section title="Channel Extra Settings" defaultOpen={false}>
+      <SubSection id="cf-section-extra" title="渠道额外设置">
         <div className="form-grid">
           {type === 1 && (
             <Field label="强制格式化 force_format" full>
@@ -879,11 +1220,11 @@ export function ChannelFormModal({
             </label>
           </Field>
         </div>
-      </Section>
+      </SubSection>
 
       {/* Field passthrough（仅 1 / 14 / 57） */}
       {[1, 14, 57].includes(type) && (
-        <Section title="Field Passthrough Controls" defaultOpen={false}>
+        <SubSection id="cf-section-passthrough" title="字段透传控制">
           <div className="form-grid">
             <Field label="allow_service_tier">
               <label className="checkbox">
@@ -966,12 +1307,12 @@ export function ChannelFormModal({
               </>
             )}
           </div>
-        </Section>
+        </SubSection>
       )}
 
       {/* Upstream Model Detection */}
       {supportsModelFetch && (
-        <Section title="Upstream Model Detection" defaultOpen={false}>
+        <SubSection id="cf-section-upstream" title="上游模型探测">
           <div className="form-grid">
             <Field label="定时检测上游模型更新">
               <label className="checkbox">
@@ -1010,15 +1351,30 @@ export function ChannelFormModal({
               />
             </Field>
           </div>
-        </Section>
+        </SubSection>
       )}
 
-      {isEdit && channel && (
-        <div className="small muted mt8">
-          settings 预览：<span className="mono wrap">{buildSettingsJSON(form)}</span>
+      </Section>
+
+              {isEdit && channel && (
+                <div className="small muted mt8">
+                  settings 预览：<span className="mono wrap">{buildSettingsJSON(form)}</span>
+                </div>
+              )}
+            </form>
+          </div>
         </div>
-      )}
-    </Modal>
+
+        <footer className="cf-footer">
+          <button type="button" className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button type="submit" form="channel-form" className="btn primary" disabled={busy}>
+            {busy ? '保存中…' : isEdit ? '保存' : '创建'}
+          </button>
+        </footer>
+      </aside>
+    </div>
   )
 }
 

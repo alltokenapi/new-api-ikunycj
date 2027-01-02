@@ -36,6 +36,9 @@ export function ChannelTestModal({
   const [error, setError] = useState('')
 
   const models = splitModels(ch.models)
+  const testModel = (ch.test_model || '').trim()
+  // 支持的模型 + 测试模型（test_model 可能不在 models 里），去重后每行一个。
+  if (testModel && !models.includes(testModel)) models.push(testModel)
   // 渠道未填写模型时仍允许按默认规则测一次（test_model / gpt-4o-mini 兜底）。
   const list = models.length > 0 ? models : ['']
 
@@ -104,7 +107,10 @@ export function ChannelTestModal({
               const ok = !!res?.ok
               return (
                 <tr key={key}>
-                  <td className="mono small">{model || '（默认：test_model / 模型列表第一个）'}</td>
+                  <td className="mono small">
+                    {model || '（默认：test_model / 模型列表第一个）'}
+                    {model && model === testModel && <span className="small muted">（测试模型）</span>}
+                  </td>
                   <td style={{ maxWidth: 280 }}>
                     {st?.running ? (
                       <span className="small muted">测试中…</span>

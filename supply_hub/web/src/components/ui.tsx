@@ -117,7 +117,7 @@ export function useAsyncAction() {
   return { busy, error, setError, run }
 }
 
-export function Field({ label, hint, children, full }: { label: string; hint?: string; children: ReactNode; full?: boolean }) {
+export function Field({ label, hint, children, full }: { label: ReactNode; hint?: string; children: ReactNode; full?: boolean }) {
   return (
     <div className={`field ${full ? 'full' : ''}`}>
       <label>{label}</label>
