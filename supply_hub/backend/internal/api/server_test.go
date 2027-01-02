@@ -467,10 +467,10 @@ func TestEndToEndHappyPath(t *testing.T) {
 	if r.Status != http.StatusBadRequest {
 		t.Fatalf("duplicate name should 400, got %d", r.Status)
 	}
-	// 未测试直接推送 → 拒绝
+	// 供应商不允许提交主站：未测试推送、测试通过后推送均返回 403
 	r = e.do(l2Tok, http.MethodPost, fmt.Sprintf("/api/channels/%d/push", ch.Id), nil)
-	if r.Status != http.StatusBadRequest {
-		t.Fatalf("push untested should 400, got %d %s", r.Status, r.Message)
+	if r.Status != http.StatusForbidden {
+		t.Fatalf("l2 push should 403, got %d %s", r.Status, r.Message)
 	}
 
 	// 6. 测试失败（base_url 不通）
@@ -519,8 +519,16 @@ func TestEndToEndHappyPath(t *testing.T) {
 		t.Fatalf("test should pass: %+v", tr)
 	}
 
-	// 8. 推送主站：执行任务
+	// 8. 推送主站：供应商无权限；由管理员提交并执行任务
 	r = e.do(l2Tok, http.MethodPost, fmt.Sprintf("/api/channels/%d/push", ch.Id), nil)
+	if r.Status != http.StatusForbidden {
+		t.Fatalf("l2 push after test pass should 403, got %d %s", r.Status, r.Message)
+	}
+	r = e.do(l1Tok, http.MethodPost, fmt.Sprintf("/api/channels/%d/push", ch.Id), nil)
+	if r.Status != http.StatusForbidden {
+		t.Fatalf("l1 push should 403, got %d %s", r.Status, r.Message)
+	}
+	r = e.do(rootTok, http.MethodPost, fmt.Sprintf("/api/channels/%d/push", ch.Id), nil)
 	if r.Status != 200 {
 		t.Fatalf("push enqueue: %d %s", r.Status, r.Message)
 	}
@@ -1657,5 +1665,52 @@ func TestPushRejectsDuplicateKeyOnMainSite(t *testing.T) {
 	_ = e.repos.PushJobs.Create(ctx, j3b)
 	if err := e.chSvc.ExecuteJob(ctx, j3b); err != nil {
 		t.Fatalf("update own key should not conflict with itself: %v", err)
+	}
+}
+
+// 提交主站 / 重试推送任务仅管理员可操作：供应商（一级、二级）均返回 403。
+func TestPushAndRetryOnlyAdmin(t *testing.T) {
+	e := newTestEnv(t)
+	e.seedSuperAdmin("root", "rootpass123")
+	rootTok := e.login("root", "rootpass123")
+	ctx := context.Background()
+
+	now := time.Now().Unix()
+	l1 := &model.User{Username: "l1only", PasswordHash: mustHash(t, "password123"), Role: model.RoleSupplierL1, Status: 1, CreatedAt: now, UpdatedAt: now}
+	if err := e.repos.Users.Create(ctx, l1); err != nil {
+		t.Fatalf("create l1: %v", err)
+	}
+	l2 := &model.User{Username: "l2only", PasswordHash: mustHash(t, "password123"), Role: model.RoleSupplierL2, RootL1Id: l1.Id, ParentId: l1.Id, Status: 1, CreatedAt: now, UpdatedAt: now}
+	if err := e.repos.Users.Create(ctx, l2); err != nil {
+		t.Fatalf("create l2: %v", err)
+	}
+	l1Tok := e.login("l1only", "password123")
+	l2Tok := e.login("l2only", "password123")
+
+	ch := &model.Channel{OwnerId: l2.Id, RootL1Id: l1.Id, Name: "perm-ch", Type: 1, KeyEnc: "x", KeyHint: "x", Models: "gpt-4o-mini", GroupName: "default", Status: model.ChannelTested, TestSupported: 1, LastTestOk: 1}
+	if err := e.repos.Channels.Create(ctx, ch); err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+	job := &model.PushJob{ChannelId: ch.Id, Action: model.PushActionCreate, State: model.PushStateFailed, Attempts: 1, CreatedAt: 1, UpdatedAt: 1}
+	if err := e.repos.PushJobs.Create(ctx, job); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+
+	for name, tok := range map[string]string{"l1": l1Tok, "l2": l2Tok} {
+		if r := e.do(tok, http.MethodPost, fmt.Sprintf("/api/channels/%d/push", ch.Id), nil); r.Status != http.StatusForbidden {
+			t.Fatalf("%s push should 403, got %d", name, r.Status)
+		}
+		if r := e.do(tok, http.MethodPost, fmt.Sprintf("/api/push-jobs/%d/retry", job.Id), nil); r.Status != http.StatusForbidden {
+			t.Fatalf("%s retry should 403, got %d", name, r.Status)
+		}
+	}
+	// 管理员仍可提交（返回 200 并入队新任务）
+	r := e.do(rootTok, http.MethodPost, fmt.Sprintf("/api/channels/%d/push", ch.Id), nil)
+	if r.Status != 200 || !r.Success {
+		t.Fatalf("admin push should succeed: %d %s", r.Status, r.Message)
+	}
+	r = e.do(rootTok, http.MethodPost, fmt.Sprintf("/api/push-jobs/%d/retry", job.Id), nil)
+	if r.Status != 200 || !r.Success {
+		t.Fatalf("admin retry should succeed: %d %s", r.Status, r.Message)
 	}
 }

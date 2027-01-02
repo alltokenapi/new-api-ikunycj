@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../lib/api'
 import type { Channel } from '../lib/types'
+import { useAuth } from '../lib/auth'
 import { ErrorBanner, Field, Notice } from './ui'
 import { AdvancedCustomEditor } from './AdvancedCustomEditor'
 import {
@@ -312,6 +313,8 @@ export function ChannelFormModal({
   onSaved: (saved: Channel, count?: number) => Promise<void>
 }) {
   const isEdit = !!channel
+  const { user } = useAuth()
+  const isAdmin = user?.role === 'super_admin'
   const [form, setForm] = useState<ChannelFormValues>(() =>
     channel ? transformChannelToFormDefaults(channel) : { ...CHANNEL_FORM_DEFAULT_VALUES },
   )
@@ -566,7 +569,9 @@ export function ChannelFormModal({
               <p className="cf-header-desc">
                 {isEdit
                   ? `更新渠道「${channel!.name}」的配置，完成后点击保存。`
-                  : '填写渠道所需信息，保存后即可测试连通性并提交主站。'}
+                  : isAdmin
+                    ? '填写渠道所需信息，保存后即可测试连通性并提交主站。'
+                    : '填写渠道所需信息，保存后即可测试连通性，测试通过后由管理员提交主站。'}
               </p>
             </div>
           </div>

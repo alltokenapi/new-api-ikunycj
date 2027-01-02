@@ -18,6 +18,7 @@ const PAGE_SIZE = 20
 
 export default function Channels() {
   const { user } = useAuth()
+  const isAdmin = user?.role === 'super_admin'
   const [items, setItems] = useState<Channel[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -231,7 +232,9 @@ export default function Channels() {
           )}
         </div>
         <Notice kind="info">
-          流程：新建渠道（支持单 key / 每行一个 key 批量创建 / 多 key 合并为一个渠道，字段随渠道类型变化，与主站创建规则一致）→ 测试连通性 → 通过后提交主站（无需人工审核，推送成功即生效）→ 定时拉取用量。修改 key 或影响连通的字段后需重新测试才能再次同步。
+          {isAdmin
+            ? '流程：新建渠道（支持单 key / 每行一个 key 批量创建 / 多 key 合并为一个渠道，字段随渠道类型变化，与主站创建规则一致）→ 测试连通性 → 通过后提交主站（无需人工审核，推送成功即生效）→ 定时拉取用量。修改 key 或影响连通的字段后需重新测试才能再次同步。'
+            : '流程：新建渠道（支持单 key / 每行一个 key 批量创建 / 多 key 合并为一个渠道）→ 测试连通性 → 测试通过后由管理员提交主站 → 定时拉取用量。修改 key 或影响连通的字段后需重新测试。'}
         </Notice>
         {notice && (
           <div className="alert success">
@@ -329,14 +332,18 @@ export default function Channels() {
                             测试
                           </button>
                         )}{' '}
-                        <button
-                          className="btn small primary"
-                          disabled={pushDisabled}
-                          title={!canPush ? '请先测试连通性（任一模型通过即可）' : ch.test_supported ? '' : '不支持自动测试，提交时需人工确认'}
-                          onClick={() => void runPush(ch)}
-                        >
-                          {pushLabel}
-                        </button>{' '}
+                        {isAdmin && (
+                          <>
+                            <button
+                              className="btn small primary"
+                              disabled={pushDisabled}
+                              title={!canPush ? '请先测试连通性（任一模型通过即可）' : ch.test_supported ? '' : '不支持自动测试，提交时需人工确认'}
+                              onClick={() => void runPush(ch)}
+                            >
+                              {pushLabel}
+                            </button>{' '}
+                          </>
+                        )}
                         {ch.remote_channel_id > 0 && (
                           <>
                             {ch.status === 'active' ? (
@@ -385,6 +392,8 @@ function ChannelDetailModal({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(true)
+  const { user: detailUser } = useAuth()
+  const isAdmin = detailUser?.role === 'super_admin'
 
   const load = useCallback(async () => {
     setError('')
@@ -562,7 +571,7 @@ function ChannelDetailModal({
                         {j.finished_at ? <span className="muted"> · 结束 {formatTime(j.finished_at)}</span> : null}
                       </td>
                       <td>
-                        {j.state === 'failed' && (
+                        {j.state === 'failed' && isAdmin && (
                           <button className="btn small" onClick={() => void retry(j)}>
                             重试
                           </button>

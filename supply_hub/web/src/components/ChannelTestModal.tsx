@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../lib/api'
 import type { Channel, TestResultView } from '../lib/types'
 import { Badge, ErrorBanner, Modal, Notice } from './ui'
+import { useAuth } from '../lib/auth'
 
 interface RowState {
   running: boolean
@@ -32,6 +33,8 @@ export function ChannelTestModal({
   onChanged: () => Promise<void>
 }) {
   const [ch, setCh] = useState<Channel>(channel)
+  const { user } = useAuth()
+  const isAdmin = user?.role === 'super_admin'
   const [rows, setRows] = useState<Record<string, RowState>>({})
   const [error, setError] = useState('')
 
@@ -84,9 +87,13 @@ export function ChannelTestModal({
     >
       <ErrorBanner error={error} onClose={() => setError('')} />
       {passed ? (
-        <Notice kind="success">已有模型测试通过，可以关闭此窗口并提交主站。</Notice>
+        <Notice kind="success">
+          {isAdmin ? '已有模型测试通过，可以关闭此窗口并提交主站。' : '已有模型测试通过，可以关闭此窗口，等待管理员提交主站。'}
+        </Notice>
       ) : (
-        <Notice kind="info">逐行点击「测试」；只要任意一个模型测试通过，即可提交主站。</Notice>
+        <Notice kind="info">
+          {isAdmin ? '逐行点击「测试」；只要任意一个模型测试通过，即可提交主站。' : '逐行点击「测试」；只要任意一个模型测试通过，即可等待管理员提交主站。'}
+        </Notice>
       )}
       <div className="table-wrap">
         <table>

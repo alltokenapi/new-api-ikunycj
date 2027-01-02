@@ -454,6 +454,10 @@ func (s *Server) listChannelTests(c *gin.Context) {
 }
 
 func (s *Server) pushChannel(c *gin.Context) {
+	// 提交主站仅管理员可操作，供应商（一级/二级）不允许
+	if !requireSuperAdmin(c) {
+		return
+	}
 	id, okID := pathID(c)
 	if !okID {
 		return
@@ -559,6 +563,10 @@ func (s *Server) listChannelPushJobs(c *gin.Context) {
 }
 
 func (s *Server) retryPushJob(c *gin.Context) {
+	// 重试推送任务等同提交主站，仅管理员可操作
+	if !requireSuperAdmin(c) {
+		return
+	}
 	id, okID := pathID(c)
 	if !okID {
 		return
