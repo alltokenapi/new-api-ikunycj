@@ -226,6 +226,18 @@ func TestModelSquareGroupVisibility(t *testing.T) {
 			assert.ElementsMatch(t, []string{"default", "internal"}, member["shared"].EnableGroup)
 			assert.Equal(t, []string{"internal"}, member["private-only"].EnableGroup)
 
+			// An ordinary account reading the warmed cache must not see the
+			// customer's group in any field, including rates and model order.
+			recorder := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(recorder)
+			ctx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+			common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+			GetPricing(ctx)
+			require.Equal(t, http.StatusOK, recorder.Code)
+			assert.Contains(t, recorder.Body.String(), `"shared"`)
+			assert.NotContains(t, recorder.Body.String(), `"internal"`)
+			assert.NotContains(t, recorder.Body.String(), `"private-only"`)
+
 			require.NoError(t, db.AutoMigrate(&model.PerfMetric{}))
 			ts := time.Now().Add(-time.Hour).Unix()
 			require.NoError(t, db.Create(&[]model.PerfMetric{
@@ -248,6 +260,8 @@ func TestModelSquareGroupVisibility(t *testing.T) {
 			allowed := modelSquareData[perfmetrics.QueryResult](t, GetPerfMetrics, detailPath+"&group=internal", "internal")
 			require.Len(t, allowed.Groups, 1)
 			assert.Equal(t, "internal", allowed.Groups[0].Group)
+			ordinary := modelSquareData[perfmetrics.QueryResult](t, GetPerfMetrics, detailPath+"&group=internal", "default")
+			assert.Empty(t, ordinary.Groups)
 
 			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{}`))
 			assert.Empty(t, modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", ""))

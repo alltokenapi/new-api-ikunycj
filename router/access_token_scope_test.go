@@ -70,6 +70,10 @@ var accessTokenExemptRoutes = []string{
 	"GET /api/subscription/epay/return",
 	"POST /api/subscription/epay/return",
 
+	// Ark relay endpoints use TokenAuth even though their paths start with /api.
+	"POST /api/v3/contents/generations/tasks",
+	"GET /api/v3/contents/generations/tasks/:task_id",
+
 	// API key authentication (TokenAuthReadOnly).
 	"GET /api/usage/token/",
 	"GET /api/log/token",

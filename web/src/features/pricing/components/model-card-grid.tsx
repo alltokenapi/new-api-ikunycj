@@ -26,6 +26,7 @@ import { getPerfMetricsSummary } from '@/features/performance-metrics/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { DEFAULT_PRICING_PAGE_SIZE, DEFAULT_TOKEN_UNIT } from '../constants'
+import { usePricingQueryKey } from '../hooks/use-pricing-query-key'
 import type { PricingModel, TokenUnit } from '../types'
 import { ModelCard } from './model-card'
 import type { ModelPerfBadgeData } from './model-perf-badge'
@@ -56,7 +57,7 @@ export const ModelCardGrid = memo(function ModelCardGrid(
   }, [currentPage, pageSize, props.models])
   const recentModels = pagedModels.map((model) => model.model_name || '')
   const perfQuery = useQuery({
-    queryKey: ['perf-metrics-summary', 24, recentModels],
+    queryKey: usePricingQueryKey(['perf-metrics-summary', 24, recentModels]),
     queryFn: async () =>
       requireServerSuccess(await getPerfMetricsSummary(24, recentModels)),
     enabled: recentModels.length > 0,

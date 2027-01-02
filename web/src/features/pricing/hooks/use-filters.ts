@@ -33,10 +33,9 @@ import {
 import {
   extractAllTags,
   filterByEndpointType,
-  filterByQuotaType,
   filterBySearch,
   filterByTag,
-  filterByVendor,
+  filterByVendorsAndQuotaTypes,
   sortModels,
 } from '../lib/filters'
 import type { ModelOrder, PricingModel, TokenUnit } from '../types'
@@ -208,12 +207,11 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
     if (!models || models.length === 0) return []
 
     let result = filterBySearch(models, debouncedSearchInput)
-    for (const vendor of appliedFilters.vendor) {
-      result = filterByVendor(result, vendor)
-    }
-    for (const quotaType of appliedFilters.quotaType) {
-      result = filterByQuotaType(result, quotaType)
-    }
+    result = filterByVendorsAndQuotaTypes(
+      result,
+      appliedFilters.vendor,
+      appliedFilters.quotaType
+    )
     for (const endpointType of appliedFilters.endpointType) {
       result = filterByEndpointType(result, endpointType)
     }

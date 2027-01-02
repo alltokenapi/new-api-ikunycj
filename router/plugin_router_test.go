@@ -553,15 +553,28 @@ func TestBuiltInPluginRoutesAreServedBesideHostRoutes(t *testing.T) {
 	outer.NoRoute((&pluginRouteDispatcher{registry: registry}).dispatch, controller.RelayNotFound)
 
 	require.Empty(t, registry.RoutingErrors())
-	require.Empty(t, registry.Generation().SkippedRoutes())
+	// The host owns the two Ark video routes. The plugin remains available
+	// under /doubao, and its image route still owns the unprefixed path.
+	var skipped []string
+	for _, route := range registry.Generation().SkippedRoutes() {
+		assert.Equal(t, "doubao", route.PluginKey)
+		assert.Equal(t, "host_route", route.Reason)
+		skipped = append(skipped, route.Route.Method+" "+route.Route.Path)
+	}
+	require.ElementsMatch(t, []string{
+		"POST " + constant.ArkVideoTaskPath,
+		"GET " + constant.ArkVideoTaskPath + "/:task_id",
+	}, skipped)
 	for _, plugin := range builtIns {
 		_, active := registry.Get(plugin.Meta.Key)
 		assert.True(t, active, plugin.Meta.Key)
 	}
+	require.NoError(t, i18n.Init())
+	assert.Equal(t, http.StatusUnauthorized, performPluginRequest(outer, http.MethodPost, constant.ArkVideoTaskPath).Code)
+	assert.Equal(t, http.StatusUnauthorized, performPluginRequest(outer, http.MethodGet, constant.ArkVideoTaskPath+"/task_sample").Code)
 	const vertexModel = "/projects/sample/locations/us-central1/publishers/google/models/veo-3.1-generate-preview"
 	for _, request := range []struct{ method, path, plugin string }{
-		{http.MethodPost, "/api/v3/contents/generations/tasks", "doubao"},
-		{http.MethodGet, "/api/v3/contents/generations/tasks/task_sample", "doubao"},
+		{http.MethodGet, "/doubao/api/v3/contents/generations/tasks/task_sample", "doubao"},
 		{http.MethodPost, "/api/v3/images/generations", "doubao"},
 		{http.MethodPost, "/doubao/api/v3/contents/generations/tasks", "doubao"},
 		{http.MethodPost, "/api/v1/services/aigc/multimodal-generation/generation", "alibaba"},

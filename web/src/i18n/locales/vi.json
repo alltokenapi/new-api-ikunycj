@@ -3744,6 +3744,7 @@
     "Model Pricing": "Định giá mô hình",
     "Model Regex": "Regex mô hình",
     "Model Regex (one per line)": "Regex mô hình (mỗi dòng một mục)",
+    "Video generation API": "API tạo video",
     "Model Square": "Quảng trường mô hình",
     "Model Tags": "Thẻ mô hình",
     "Model Version": "Phiên bản mô hình",
@@ -7963,6 +7964,16 @@
     "© 2025 Your Company. All rights reserved.": "© 2025 Công ty của bạn. Mọi quyền được bảo lưu.",
     "、": ", ",
     "，": ", ",
-    "，and ": " và "
+    "，and ": " và ",
+    "Per second": "Theo giây",
+    "Pricing details": "Chi tiết giá",
+    "Resolution": "Độ phân giải",
+    "With video input": "Có video tham chiếu",
+    "Wan bills output seconds plus all reference video seconds at the output resolution.": "Wan tính tổng số giây của video đầu ra và video tham chiếu theo độ phân giải đầu ra.",
+    "Seedance bills completion tokens. Only a reference video selects the video input rate.": "Seedance tính theo token được tạo. Chỉ áp dụng giá có video khi gửi video tham chiếu.",
+    "T2V, I2V and R2V without video use the same rate. Images, reference audio and audio output cost no extra.": "T2V, I2V và R2V không có video cùng đơn giá. Không phụ thu ảnh, âm thanh tham chiếu hay âm thanh đầu ra.",
+    "We reserve an estimate at submission and adjust it to reported usage. Without usage data the estimate stands.": "Tạm trừ phí ước tính khi gửi và điều chỉnh theo mức sử dụng thực tế khi hoàn tất. Giữ phí ước tính nếu thiếu dữ liệu.",
+    "Connect to Modelink video generation services": "Kết nối với dịch vụ tạo video Modelink",
+    "Connect to BytePlus ModelArk services": "Kết nối với dịch vụ tạo video BytePlus ModelArk"
   }
 }

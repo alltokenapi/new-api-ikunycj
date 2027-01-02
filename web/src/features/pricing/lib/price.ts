@@ -289,7 +289,7 @@ export function formatOfficialPrice(
 
   const priceInUSD =
     calculateTokenPrice(model, type, 1) / TOKEN_UNIT_DIVISORS[tokenUnit]
-  return formatCurrencyFromUSD(priceInUSD, {
+  return formatBillingCurrencyFromUSD(priceInUSD, {
     digitsLarge: 4,
     digitsSmall: 6,
     abbreviate: false,
@@ -304,7 +304,7 @@ export function formatOfficialRequestPrice(model: PricingModel): string {
     return '-'
   }
 
-  return formatCurrencyFromUSD(model.model_price || 0, {
+  return formatBillingCurrencyFromUSD(model.model_price || 0, {
     digitsLarge: 4,
     digitsSmall: 4,
     abbreviate: false,

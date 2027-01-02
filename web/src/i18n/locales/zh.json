@@ -3744,6 +3744,7 @@
     "Model Pricing": "模型定价",
     "Model Regex": "模型正则",
     "Model Regex (one per line)": "模型正则（每行一个）",
+    "Video generation API": "视频生成 API",
     "Model Square": "模型广场",
     "Model Tags": "模型标签",
     "Model Version": "模型版本",
@@ -7963,6 +7964,16 @@
     "© 2025 Your Company. All rights reserved.": "© 2025 您的公司。保留所有权利。",
     "、": "、",
     "，": "，",
-    "，and ": "，并"
+    "，and ": "，并",
+    "Per second": "按秒计费",
+    "Pricing details": "计费详情",
+    "Resolution": "分辨率",
+    "With video input": "有参考视频",
+    "Wan bills output seconds plus all reference video seconds at the output resolution.": "Wan 按成片分辨率定价。计费时长为成片秒数加上所有参考视频的秒数。",
+    "Seedance bills completion tokens. Only a reference video selects the video input rate.": "Seedance 按实际生成的 Token 数结算。只有传入参考视频时才使用有参考视频的单价。",
+    "T2V, I2V and R2V without video use the same rate. Images, reference audio and audio output cost no extra.": "文生视频（T2V）、图生视频（I2V）和不含视频的参考生成（R2V）同价。参考图片、参考音频和开启音频输出均不加价。",
+    "We reserve an estimate at submission and adjust it to reported usage. Without usage data the estimate stands.": "提交时预扣预计费用，完成后按返回的实际用量多退少补。未返回有效用量时，按预扣金额结算。",
+    "Connect to Modelink video generation services": "接入 Modelink 视频生成服务",
+    "Connect to BytePlus ModelArk services": "接入 BytePlus ModelArk 视频生成服务"
   }
 }

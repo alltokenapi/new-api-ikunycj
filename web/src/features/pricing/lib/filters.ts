@@ -40,6 +40,7 @@ import {
 import { getDisplayGroupRatio, isTokenBasedModel } from './model-helpers'
 import { withBasePricing } from './plugin-pricing'
 import { calculateTokenPrice } from './price'
+import { getVideoPricing } from './video-pricing'
 
 // ----------------------------------------------------------------------------
 // Filter Utilities
@@ -116,6 +117,12 @@ export function getModelQuotaType(
     }
   }
 
+  const video = getVideoPricing(listedModel)
+  if (video) {
+    return video.unit === 'USD / second'
+      ? QUOTA_TYPES.SECOND
+      : QUOTA_TYPES.TOKEN
+  }
   // Preserve legacy classification when the expression cannot be parsed.
   if (model.quota_type === QUOTA_TYPE_VALUES.TOKEN) return QUOTA_TYPES.TOKEN
   if (model.quota_type === QUOTA_TYPE_VALUES.REQUEST) {
@@ -136,6 +143,26 @@ export function filterByQuotaType(
   return models.filter(
     (model) => getModelQuotaType(model, selectedGroup) === quotaType
   )
+}
+
+/** Multi-select within a category is a union. Different categories intersect. */
+export function filterByVendorsAndQuotaTypes(
+  models: PricingModel[],
+  vendors: string[],
+  types: string[]
+): PricingModel[] {
+  if (!vendors.length && !types.length) return models
+  return models.filter((model) => {
+    if (
+      vendors.length &&
+      !vendors.includes(model.vendor_name || UNASSIGNED_VENDOR)
+    ) {
+      return false
+    }
+    if (!types.length) return true
+    const type = getModelQuotaType(model)
+    return type !== undefined && types.includes(type)
+  })
 }
 
 /**

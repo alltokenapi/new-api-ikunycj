@@ -3744,6 +3744,7 @@
     "Model Pricing": "Tarification des modèles",
     "Model Regex": "Regex du modèle",
     "Model Regex (one per line)": "Regex du modèle (un par ligne)",
+    "Video generation API": "API de génération vidéo",
     "Model Square": "Place des modèles",
     "Model Tags": "Tags de modèle",
     "Model Version": "Version du modèle",
@@ -7963,6 +7964,16 @@
     "© 2025 Your Company. All rights reserved.": "© 2025 Votre entreprise. Tous droits réservés.",
     "、": ", ",
     "，": ", ",
-    "，and ": " et "
+    "，and ": " et ",
+    "Per second": "Par seconde",
+    "Pricing details": "Détail des tarifs",
+    "Resolution": "Résolution",
+    "With video input": "Avec vidéo en entrée",
+    "Wan bills output seconds plus all reference video seconds at the output resolution.": "Wan facture la durée de sortie et celle des vidéos de référence au tarif de la résolution de sortie.",
+    "Seedance bills completion tokens. Only a reference video selects the video input rate.": "Seedance facture les tokens générés. Seule une vidéo de référence déclenche le tarif avec vidéo.",
+    "T2V, I2V and R2V without video use the same rate. Images, reference audio and audio output cost no extra.": "T2V, I2V et R2V sans vidéo ont le même tarif. Les images, les références audio et la sortie audio sont sans supplément.",
+    "We reserve an estimate at submission and adjust it to reported usage. Without usage data the estimate stands.": "Le montant estimé est réservé à la soumission puis ajusté selon la consommation déclarée. Sans données, le montant estimé est conservé.",
+    "Connect to Modelink video generation services": "Connecter les services de génération vidéo Modelink",
+    "Connect to BytePlus ModelArk services": "Connecter les services de génération vidéo BytePlus ModelArk"
   }
 }

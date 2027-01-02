@@ -30,6 +30,7 @@ var reservedRouteNamespaces = []string{
 	"/user-agreement",
 	"/about",
 	"/pricing",
+	"/model-square",
 	"/rankings",
 	"/user",
 	"/401",

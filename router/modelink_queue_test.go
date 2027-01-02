@@ -103,6 +103,7 @@ func TestModelinkQueueSubmitPollAndRead(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
+	SetTaskPluginProtocolRouter(engine)
 	SetVideoRouter(engine)
 	call := func(method, path, key, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))

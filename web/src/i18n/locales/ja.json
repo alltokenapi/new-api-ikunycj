@@ -3744,6 +3744,7 @@
     "Model Pricing": "モデル料金",
     "Model Regex": "モデル正規表現",
     "Model Regex (one per line)": "モデル正規表現（1行に1つ）",
+    "Video generation API": "動画生成 API",
     "Model Square": "モデル広場",
     "Model Tags": "モデルタグ",
     "Model Version": "モデルバージョン",
@@ -7963,6 +7964,16 @@
     "© 2025 Your Company. All rights reserved.": "© 2025 Your Company. 全著作権所有。",
     "、": "、",
     "，": "、",
-    "，and ": "、"
+    "，and ": "、",
+    "Per second": "秒単位",
+    "Pricing details": "料金詳細",
+    "Resolution": "解像度",
+    "With video input": "参照動画あり",
+    "Wan bills output seconds plus all reference video seconds at the output resolution.": "Wan は出力動画と全参照動画の合計秒数に、出力解像度の単価を適用します。",
+    "Seedance bills completion tokens. Only a reference video selects the video input rate.": "Seedance は生成トークン数で精算します。参照動画を入力した場合のみ動画ありの単価を適用します。",
+    "T2V, I2V and R2V without video use the same rate. Images, reference audio and audio output cost no extra.": "T2V、I2V、動画なしの R2V は同一単価です。画像、参照音声、音声出力に追加料金はかかりません。",
+    "We reserve an estimate at submission and adjust it to reported usage. Without usage data the estimate stands.": "送信時に概算額を確保し、完了時に報告された使用量で精算します。使用量が不明な場合は概算額で確定します。",
+    "Connect to Modelink video generation services": "Modelink の動画生成サービスに接続",
+    "Connect to BytePlus ModelArk services": "BytePlus ModelArk の動画生成サービスに接続"
   }
 }

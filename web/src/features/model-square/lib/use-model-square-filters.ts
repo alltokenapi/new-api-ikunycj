@@ -27,10 +27,9 @@ import {
 import {
   extractAllTags,
   filterByEndpointType,
-  filterByQuotaType,
   filterBySearch,
   filterByTag,
-  filterByVendor,
+  filterByVendorsAndQuotaTypes,
   sortModels,
 } from '@/features/pricing/lib'
 import type { PricingModel } from '@/features/pricing/types'
@@ -108,12 +107,11 @@ export function useModelSquareFilters(models: PricingModel[]) {
         (model.display_name &&
           matchesVideoCatalogName(model.display_name, searchInput))
     )
-    for (const vendor of appliedFilters.vendor) {
-      result = filterByVendor(result, vendor)
-    }
-    for (const quotaType of appliedFilters.quotaType) {
-      result = filterByQuotaType(result, quotaType)
-    }
+    result = filterByVendorsAndQuotaTypes(
+      result,
+      appliedFilters.vendor,
+      appliedFilters.quotaType
+    )
     for (const endpointType of appliedFilters.endpointType) {
       result = filterByEndpointType(result, endpointType)
     }

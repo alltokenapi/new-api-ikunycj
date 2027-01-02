@@ -3744,6 +3744,7 @@
     "Model Pricing": "Model Pricing",
     "Model Regex": "Model Regex",
     "Model Regex (one per line)": "Model Regex (one per line)",
+    "Video generation API": "Video generation API",
     "Model Square": "Model Square",
     "Model Tags": "Model Tags",
     "Model Version": "Model Version",
@@ -7963,6 +7964,16 @@
     "© 2025 Your Company. All rights reserved.": "© 2025 Your Company. All rights reserved.",
     "、": ", ",
     "，": ", ",
-    "，and ": ", and "
+    "，and ": ", and ",
+    "Per second": "Per second",
+    "Pricing details": "Pricing details",
+    "Resolution": "Resolution",
+    "With video input": "With video input",
+    "Wan bills output seconds plus all reference video seconds at the output resolution.": "Wan bills output seconds plus all reference video seconds at the output resolution.",
+    "Seedance bills completion tokens. Only a reference video selects the video input rate.": "Seedance bills completion tokens. Only a reference video selects the video input rate.",
+    "T2V, I2V and R2V without video use the same rate. Images, reference audio and audio output cost no extra.": "T2V, I2V and R2V without video use the same rate. Images, reference audio and audio output cost no extra.",
+    "We reserve an estimate at submission and adjust it to reported usage. Without usage data the estimate stands.": "We reserve an estimate at submission and adjust it to reported usage. Without usage data the estimate stands.",
+    "Connect to Modelink video generation services": "Connect to Modelink video generation services",
+    "Connect to BytePlus ModelArk services": "Connect to BytePlus ModelArk services"
   }
 }

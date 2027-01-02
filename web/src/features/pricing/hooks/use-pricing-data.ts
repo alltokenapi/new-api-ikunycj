@@ -23,12 +23,14 @@ import { useStatus } from '@/hooks/use-status'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { getPricing } from '../api'
+import { videoPricing } from '../lib/video-pricing'
+import { usePricingQueryKey } from './use-pricing-query-key'
 
 export function usePricingData(enabled = true) {
   const { status } = useStatus()
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['pricing'],
+    queryKey: usePricingQueryKey(['pricing']),
     queryFn: async () => requireServerSuccess(await getPricing()),
     staleTime: 5 * 60 * 1000,
     enabled,
@@ -56,7 +58,7 @@ export function usePricingData(enabled = true) {
       return {
         ...model,
         key: model.model_name,
-        vendor_name: vendor?.name,
+        vendor_name: vendor?.name || videoPricing.get(model.model_name)?.vendor,
         vendor_icon: vendor?.icon,
         vendor_description: vendor?.description,
         group_ratio: data.group_ratio,
