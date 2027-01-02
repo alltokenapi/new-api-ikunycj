@@ -76,6 +76,17 @@ const (
 const ModelinkQueuePrefix = "/modelink/queue"
 const ArkVideoTaskPath = "/api/v3/contents/generations/tasks"
 
+// Model Studio uses a workspace-specific hostname. Keep unrelated Ali
+// channels on the standard plugin path.
+func IsWanJapanResource(baseURL string) bool {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return false
+	}
+	workspace, ok := strings.CutSuffix(strings.ToLower(u.Host), ".ap-northeast-1.maas.aliyuncs.com")
+	return ok && strings.HasPrefix(workspace, "ws-") && len(workspace) > 3 && !strings.Contains(workspace, ".")
+}
+
 func IsWanAPIResource(baseURL string) bool {
 	u, err := url.Parse(baseURL)
 	return err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, "api.wanapi.app") && u.User == nil

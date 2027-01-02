@@ -223,7 +223,10 @@ function wanVideoUsageSchema(resolutions, audio) {
 const WAN_AUDIO_VIDEO_MODELS = ["wan2.6-i2v-flash"];
 // Dated snapshots share the undated model's capabilities through modelKey.
 const WAN_VIDEO_SNAPSHOTS = ["wan2.7-t2v-2026-04-25", "wan2.7-t2v-2026-06-12", "wan2.7-i2v-2026-04-25"];
-const VIDEO_MODELS = Object.keys(WAN_MODELS).concat(WAN_VIDEO_SNAPSHOTS);
+// Public gateway names. The selected channel maps them to the two
+// DashScope IDs. The gateway selects the Japan policy from the public ID.
+const WAN3_ALIASES = ["wan3.0", "wan3.0-video-nsfw", "wan3.0-video-prime-nsfw"];
+const VIDEO_MODELS = Object.keys(WAN_MODELS).concat(WAN_VIDEO_SNAPSHOTS, WAN3_ALIASES);
 const ALL_IMAGE_MODELS = Object.keys(IMAGE_MODELS).concat(IMAGE_MODEL_SNAPSHOTS);
 const WAN_VIDEO_RESOLUTIONS = ["480P", "720P", "1080P"];
 
@@ -261,6 +264,9 @@ export const meta = {
   models: [
     "wan3.0-video",
     "wan3.0-video-prime",
+    "wan3.0",
+    "wan3.0-video-nsfw",
+    "wan3.0-video-prime-nsfw",
     "happywan",
     "wan2.7-t2v",
     "wan2.7-t2v-2026-04-25",
@@ -542,6 +548,8 @@ const MODERN_SIZES = {
 };
 
 function modelKey(model) {
+  if (model === "wan3.0" || model === "wan3.0-video-nsfw") return "wan3.0-video";
+  if (model === "wan3.0-video-prime-nsfw") return "wan3.0-video-prime";
   return String(model || "")
     .replace(/-\d{4}-\d{2}-\d{2}$/, "")
     .replace(/^wan2\.1-/, "wanx2.1-");

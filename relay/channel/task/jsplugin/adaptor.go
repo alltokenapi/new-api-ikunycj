@@ -158,7 +158,8 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 			}
 		}
 	}
-	if a.plugin.Meta.Key == "sora" && info.HasChannelMeta() {
+	if info.HasChannelMeta() && (a.plugin.Meta.Key == "sora" ||
+		(a.plugin.Meta.Key == "alibaba" && constant.IsWanJapanResource(info.ChannelBaseUrl) && constant.IsVideoTaskSubmissionPath(c.Request.URL.Path))) {
 		media, err := prepareVideoSubmission(c, info, nil)
 		if err != nil {
 			return service.TaskErrorWrapperLocal(err, "invalid_video_parameters", http.StatusBadRequest)
@@ -286,12 +287,21 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 	return requestURL, pluginruntime.ValidateRequestURL(requestURL, info.ChannelBaseUrl, a.plugin.Meta.AllowedHosts)
 }
 
-func (a *TaskAdaptor) BuildRequestHeader(_ *gin.Context, req *http.Request, _ *relaycommon.RelayInfo) error {
+func (a *TaskAdaptor) BuildRequestHeader(_ *gin.Context, req *http.Request, info *relaycommon.RelayInfo) error {
 	if a.submit == nil {
 		return fmt.Errorf("plugin submit request was not built")
 	}
 	for name, value := range a.submit.Headers {
 		req.Header.Set(name, value)
+	}
+	// Only the validated public alias selects the Japan workspace policy.
+	// Never copy this setting from client headers or send it to poll endpoints.
+	if a.video != nil && a.plugin.Meta.Key == "alibaba" && info != nil && info.HasChannelMeta() &&
+		info.ChannelType == constant.ChannelTypeAli && constant.IsWanJapanResource(info.ChannelBaseUrl) {
+		switch info.OriginModelName {
+		case "wan3.0-video-nsfw", "wan3.0-video-prime-nsfw":
+			req.Header.Set("X-DashScope-DataInspection", `{"input":"disable","output":"disable"}`)
+		}
 	}
 	// The upstream Content-Type must carry the boundary used to encode the body.
 	if a.multipartContentType != "" {

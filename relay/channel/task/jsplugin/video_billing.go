@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -78,6 +79,7 @@ type mediaSubmission struct {
 	body                        map[string]any
 	ratios                      map[string]float64
 	tokenRate, referenceSeconds float64
+	standardSecondUSD           float64
 }
 
 func (m *mediaSubmission) estimate(info *relaycommon.RelayInfo) map[string]float64 {
@@ -87,6 +89,7 @@ func (m *mediaSubmission) estimate(info *relaycommon.RelayInfo) map[string]float
 		} else {
 			info.VideoSecondUSD = info.PriceData.ModelPrice * m.ratios["resolution"]
 			info.ReferenceVideoSeconds = m.referenceSeconds
+			info.VideoStandardSecondUSD = m.standardSecondUSD
 		}
 	}
 	return m.ratios
@@ -94,7 +97,8 @@ func (m *mediaSubmission) estimate(info *relaycommon.RelayInfo) map[string]float
 
 func prepareVideoSubmission(c *gin.Context, info *relaycommon.RelayInfo, probe func(context.Context, string) (float64, error)) (*mediaSubmission, error) {
 	arts := constant.IsArtsMCPResource(info.ChannelBaseUrl)
-	if !arts && !constant.IsWanAPIResource(info.ChannelBaseUrl) {
+	japan := info.ChannelType == constant.ChannelTypeAli && constant.IsWanJapanResource(info.ChannelBaseUrl)
+	if !arts && !japan && !constant.IsWanAPIResource(info.ChannelBaseUrl) {
 		return nil, nil
 	}
 	name := info.OriginModelName
@@ -135,6 +139,18 @@ func prepareVideoSubmission(c *gin.Context, info *relaycommon.RelayInfo, probe f
 	}
 	if prompt, _ := body["prompt"].(string); strings.TrimSpace(prompt) == "" {
 		return nil, fmt.Errorf("prompt is required")
+	}
+	if japan {
+		expected := "wan3.0-video"
+		if prime {
+			expected += "-prime"
+		}
+		if info.UpstreamModelName != expected {
+			return nil, fmt.Errorf("Wan channel must map this model to %s", expected)
+		}
+		if body["auto_duration"] == true || body["media"] != nil {
+			return nil, fmt.Errorf("use fixed duration and top-level reference fields")
+		}
 	}
 	body["model"] = name
 	var req relaycommon.TaskSubmitReq
@@ -200,7 +216,18 @@ func prepareVideoSubmission(c *gin.Context, info *relaycommon.RelayInfo, probe f
 		media.ratios = terms.billingRatios(prime)
 		media.ratios["seconds"] += seconds
 		media.referenceSeconds = seconds
-		if arts {
+		if japan {
+			body = dashScopeWanBody(body, inputs)
+			if prime {
+				standard := "wan3.0"
+				if strings.HasSuffix(name, "-nsfw") {
+					standard = "wan3.0-video-nsfw"
+				}
+				if base, ok := ratio_setting.GetModelPrice(standard, false); ok && base > 0 {
+					media.standardSecondUSD = base * terms.billingRatios(false)["resolution"]
+				}
+			}
+		} else if arts {
 			applyArtsMCPWanInputs(body, inputs)
 			delete(body, "seconds")
 			delete(body, "size")

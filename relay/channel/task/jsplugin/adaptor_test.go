@@ -3125,3 +3125,61 @@ func TestVideoReferenceDurationAndLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestWanJapanSubmission(t *testing.T) {
+	source, err := plugins.Source("alibaba")
+	require.NoError(t, err)
+	plugin, err := pluginruntime.NewRegistry().RegisterFactory(source, pluginruntime.Options{Key: "alibaba"})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name, mapped string
+		special      bool
+	}{
+		{"wan3.0", "wan3.0-video", false},
+		{"wan3.0-video-prime", "wan3.0-video-prime", false},
+		{"wan3.0-video-nsfw", "wan3.0-video", true},
+		{"wan3.0-video-prime-nsfw", "wan3.0-video-prime", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info := &relaycommon.RelayInfo{OriginModelName: tc.name, TaskRelayInfo: &relaycommon.TaskRelayInfo{}, ChannelMeta: &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeAli, ChannelBaseUrl: "https://ws-fixture.ap-northeast-1.maas.aliyuncs.com", UpstreamModelName: tc.mapped}}
+			info.PriceData.UsePrice = true
+			info.PriceData.ModelPrice = 0.05
+			a := New(plugin)
+			a.Init(info)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest("POST", "/v1/videos", nil)
+			const header = "X-DashScope-DataInspection"
+			c.Request.Header.Set(header, "client-controlled")
+			c.Set("task_request", map[string]any{"model": tc.name, "prompt": "a lake", "duration": 2, "ratio": "16:9", "audio": false, "resolution": "480p", "callback_url": "https://example.org/hook", "reference_images": []string{"https://example.org/image.jpg"}})
+			require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+			ratios, err := a.EstimateBillingValidated(c, info)
+			require.NoError(t, err)
+			require.Equal(t, 2.0, ratios["seconds"])
+			require.Equal(t, 1.0, ratios["resolution"])
+			reader, err := a.BuildRequestBody(c, info)
+			require.NoError(t, err)
+			var b map[string]any
+			require.NoError(t, common.DecodeJson(reader, &b))
+			require.Equal(t, tc.mapped, b["model"])
+			require.NotContains(t, b, "callback_url")
+			in := b["input"].(map[string]any)
+			require.Equal(t, "a lake", in["prompt"])
+			require.Equal(t, []any{map[string]any{"type": "reference_image", "url": "https://example.org/image.jpg"}}, in["media"])
+			params := b["parameters"].(map[string]any)
+			require.Equal(t, false, params["audio"])
+			require.Equal(t, "480P", params["resolution"])
+			req := httptest.NewRequest("POST", info.ChannelBaseUrl, nil)
+			require.NoError(t, a.BuildRequestHeader(c, req, info))
+			require.Equal(t, "enable", req.Header.Get("X-DashScope-Async"))
+			if tc.special {
+				require.JSONEq(t, `{"input":"disable","output":"disable"}`, req.Header.Get(header))
+			} else {
+				require.Empty(t, req.Header.Get(header))
+			}
+			info.ChannelBaseUrl = "https://ws-fixture.ap-northeast-1.maas.aliyuncs.com.example.org"
+			req = httptest.NewRequest("POST", info.ChannelBaseUrl, nil)
+			require.NoError(t, a.BuildRequestHeader(c, req, info))
+			require.Empty(t, req.Header.Get(header))
+		})
+	}
+}
