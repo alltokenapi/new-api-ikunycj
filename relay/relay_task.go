@@ -323,6 +323,7 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	//    不沿用上一次尝试的表达式快照。
 	info.OriginModelName = modelName
 	info.TieredBillingSnapshot = nil
+	info.VideoRates = relaycommon.VideoRates{}
 	var priceData types.PriceData
 	var err error
 	pluginKey := c.GetString("task_plugin_key")

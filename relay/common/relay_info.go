@@ -1133,7 +1133,15 @@ type OriginTaskRef struct {
 	Data           []byte
 }
 
+// VideoRates is persisted with the task so completion uses the submission price.
+type VideoRates struct {
+	VideoSecondUSD          float64 `json:"video_second_usd,omitempty"`
+	ReferenceVideoSeconds   float64 `json:"reference_video_seconds,omitempty"`
+	VideoTokenUSDPerMillion float64 `json:"video_token_usd_per_million,omitempty"`
+}
+
 type TaskRelayInfo struct {
+	VideoRates
 	Action       string
 	OriginTaskID string
 	// PublicTaskID 是提交时预生成的 task_xxxx 格式公开 ID，

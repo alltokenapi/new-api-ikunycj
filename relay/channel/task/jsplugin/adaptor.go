@@ -48,6 +48,7 @@ func ClientRequestHeaders(header http.Header) map[string]string {
 const maxTaskPluginPersistedJSONBytes = 1 << 20
 
 type TaskAdaptor struct {
+	video          *mediaSubmission
 	plugin         *pluginruntime.LoadedPlugin
 	info           *relaycommon.RelayInfo
 	submit         *requestDescriptor
@@ -157,7 +158,14 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 			}
 		}
 	}
-	if request, exists := c.Get("task_request"); !exists || refreshed && isBasicTaskRequest(request) {
+	if a.plugin.Meta.Key == "sora" && info.HasChannelMeta() {
+		media, err := prepareVideoSubmission(c, info, nil)
+		if err != nil {
+			return service.TaskErrorWrapperLocal(err, "invalid_video_parameters", http.StatusBadRequest)
+		}
+		a.video = media
+	}
+	if request, exists := c.Get("task_request"); a.video == nil && (!exists || refreshed && isBasicTaskRequest(request)) {
 		if taskErr := relaycommon.ValidateBasicTaskRequest(c, info, "image_to_video"); taskErr != nil {
 			return taskErr
 		}
@@ -189,6 +197,9 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 }
 
 func (a *TaskAdaptor) EstimateBillingValidated(c *gin.Context, info *relaycommon.RelayInfo) (map[string]float64, error) {
+	if a.video != nil && info.PriceData.UsePrice {
+		return a.video.estimate(info), nil
+	}
 	usageContext := a.submitContext(c, info)
 	usageContext["usagePurpose"] = "billing_ratios"
 	return a.usageRatios(c.Request.Context(), []string{info.UpstreamModelName, info.OriginModelName}, "extractUsage", usageContext)
@@ -1551,6 +1562,9 @@ func (a *TaskAdaptor) submitContext(c *gin.Context, info *relaycommon.RelayInfo)
 		}
 		if taskRequest, exists := c.Get("task_request"); exists {
 			routeRequest.RequestBody = taskRequest
+			if a.video != nil {
+				routeRequest.RequestBody = a.video.body
+			}
 		}
 		a.requestBodyText = nil
 		if text, exists := c.Get(pluginruntime.ContextKeyRequestBodyText); exists && a.plugin.Meta.PreservesJSONOrder() {
