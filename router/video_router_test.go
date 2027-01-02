@@ -10,6 +10,8 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/plugins"
+	"github.com/QuantumNous/new-api/relay"
+	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -237,13 +239,18 @@ func TestGetOpenAIVideoRouteWanDirectURL(t *testing.T) {
 	SetVideoRouter(engine)
 	SetTaskPluginProtocolRouter(engine)
 	const direct = "https://cdn.example/wan.mp4?Expires=123&Signature=a%2Bb%3D"
+	settings := model_setting.GetGlobalSettings()
+	initial := settings.VideoDirectURLModels
+	t.Cleanup(func() { settings.VideoDirectURLModels = initial })
 	for _, tc := range []struct {
 		name    string
 		status  model.TaskStatus
 		result  string
 		wantURL bool
 	}{
-		{"completed", model.TaskStatusSuccess, direct, true},
+		{"completed", model.TaskStatusSuccess, direct, false},
+		{"fallback", model.TaskStatusSuccess, direct, false},
+		{"enabled", model.TaskStatusSuccess, direct, true},
 		{"queued", model.TaskStatusSubmitted, direct, false},
 		{"running", model.TaskStatusInProgress, direct, false},
 		{"failed", model.TaskStatusFailure, direct, false},
@@ -253,12 +260,22 @@ func TestGetOpenAIVideoRouteWanDirectURL(t *testing.T) {
 		{"userinfo", model.TaskStatusSuccess, "https://user:pass@cdn.example/x.mp4", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name != "completed" && tc.name != "fallback" {
+				settings.VideoDirectURLModels = "wan3.0-video-nsfw"
+			}
+			t.Cleanup(func() { settings.VideoDirectURLModels = initial })
 			task := &model.Task{
+				Action: constant.TaskActionTextToVideo,
 				TaskID: "task_wan_" + tc.name, Platform: "alibaba", UserId: 93, Group: "default",
 				Status: tc.status, Properties: model.Properties{OriginModelName: "wan3.0-video-nsfw"},
 				PrivateData: model.TaskPrivateData{ResultURL: tc.result, UpstreamTaskID: "private-wan-id"},
 			}
 			task.SetData(map[string]any{"output": map[string]any{"task_id": "private-wan-id", "video_url": direct}})
+			if tc.name == "fallback" {
+				task.Platform = "55"
+				task.Action = "textGenerate"
+				task.SetData(map[string]any{"status": "completed", "data": []any{map[string]any{"url": direct}}})
+			}
 			require.NoError(t, model.DB.Create(task).Error)
 			request := httptest.NewRequest(http.MethodGet, "/v1/videos/"+task.TaskID, nil)
 			request.Header.Set("Authorization", "Bearer sk-wanfetch")
@@ -276,6 +293,12 @@ func TestGetOpenAIVideoRouteWanDirectURL(t *testing.T) {
 			} else {
 				assert.NotContains(t, response, "video_url")
 				assert.NotContains(t, recorder.Body.String(), "Signature=")
+				if tc.name == "completed" || tc.name == "fallback" {
+					legacy, err := common.Marshal(relay.TaskModel2Dto(task))
+					require.NoError(t, err)
+					assert.NotContains(t, string(legacy), "cdn.example")
+					assert.Equal(t, direct, task.GetResultURL())
+				}
 			}
 		})
 	}

@@ -3,6 +3,8 @@
     "360": "360",
     "1000": "1000",
     "10000": "10000",
+    "Enter public model IDs separated by commas. A trailing * matches a prefix. Other models use authenticated downloads only. Leave empty to disable direct links.": "Nhập ID mô hình công khai, phân cách bằng dấu phẩy. Dấu * ở cuối dùng để khớp tiền tố. Các mô hình khác yêu cầu xác thực khi tải. Để trống để tắt mọi liên kết trực tiếp.",
+    "Models with direct video links": "Mô hình trả về liên kết video trực tiếp",
     "\"default\": \"us-central1\", \"claude-3-5-sonnet-20240620\": \"europe-west1\"": "\"default\": \"us-central1\", \"claude-3-5-sonnet-20240620\": \"europe-west1\"",
     "#1 App": "#1 Ứng dụng",
     "#1 Model": "#1 Mô hình",

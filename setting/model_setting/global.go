@@ -36,6 +36,7 @@ func (p ChatCompletionsToResponsesPolicy) IsChannelEnabled(channelID int, channe
 }
 
 type GlobalSettings struct {
+	VideoDirectURLModels      string   `json:"video_direct_url_models"`
 	PassThroughRequestEnabled bool     `json:"pass_through_request_enabled"`
 	ThinkingModelBlacklist    []string `json:"thinking_model_blacklist"`
 	// EffortTailModelIDs lists real model IDs that sit inside the GPT/o-series
@@ -46,6 +47,7 @@ type GlobalSettings struct {
 
 // 默认配置
 var defaultOpenaiSettings = GlobalSettings{
+	VideoDirectURLModels:      "doubao-seedance-*,dreamina-seedance-*,seedance-*,byteplus/seedance-*,bytedance/seedance-*",
 	PassThroughRequestEnabled: false,
 	ThinkingModelBlacklist: []string{
 		"moonshotai/kimi-k2-thinking",
@@ -74,6 +76,27 @@ func init() {
 
 func GetGlobalSettings() *GlobalSettings {
 	return &globalSettings
+}
+
+// VideoDirectURLEnabled matches the public ID, independent of channel mapping and retries.
+func VideoDirectURLEnabled(modelName string) bool {
+	common.OptionMapRWMutex.RLock()
+	rules := globalSettings.VideoDirectURLModels
+	common.OptionMapRWMutex.RUnlock()
+	if modelName == "" {
+		return false
+	}
+	for entry := range strings.SplitSeq(rules, ",") {
+		entry = strings.TrimSpace(entry)
+		if prefix, wildcard := strings.CutSuffix(entry, "*"); wildcard {
+			if prefix != "" && strings.HasPrefix(modelName, prefix) {
+				return true
+			}
+		} else if modelName == entry {
+			return true
+		}
+	}
+	return false
 }
 
 var (

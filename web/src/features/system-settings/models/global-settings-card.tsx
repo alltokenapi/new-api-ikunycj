@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useEffect } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as z from 'zod'
@@ -90,6 +90,14 @@ const jsonString = z.string().refine((value) => {
 const schema = z.object({
   global: z.object({
     pass_through_request_enabled: z.boolean(),
+    video_direct_url_models: z
+      .string()
+      .refine(
+        (value) =>
+          !value.trim() ||
+          value.split(',').every((entry) => /^[^\s*,]+\*?$/.test(entry.trim())),
+        'Invalid parameters'
+      ),
     thinking_model_blacklist: jsonString,
     chat_completions_to_responses_policy: jsonString,
   }),
@@ -104,6 +112,7 @@ type GlobalModelSettingsFormInput = z.input<typeof schema>
 
 type FlatGlobalModelSettings = {
   'global.pass_through_request_enabled': boolean
+  'global.video_direct_url_models': string
   'global.thinking_model_blacklist': string
   'global.chat_completions_to_responses_policy': string
   'general_setting.ping_interval_enabled': boolean
@@ -115,6 +124,10 @@ const flattenGlobalValues = (
 ): FlatGlobalModelSettings => ({
   'global.pass_through_request_enabled':
     values.global.pass_through_request_enabled,
+  'global.video_direct_url_models': values.global.video_direct_url_models
+    .split(',')
+    .map((entry) => entry.trim())
+    .join(','),
   'global.thinking_model_blacklist': normalizeJsonText(
     values.global.thinking_model_blacklist,
     '[]'
@@ -155,7 +168,10 @@ export function GlobalSettingsCard({ defaultValues }: GlobalSettingsCardProps) {
     form.reset(defaultValues as GlobalModelSettingsFormInput)
   }, [defaultValues, form])
 
-  const pingEnabled = form.watch('general_setting.ping_interval_enabled')
+  const pingEnabled = useWatch({
+    control: form.control,
+    name: 'general_setting.ping_interval_enabled',
+  })
 
   const onSubmit = async (values: GlobalModelSettingsFormValues) => {
     const flattenedDefaults = flattenGlobalValues(defaultValues)
@@ -206,6 +222,28 @@ export function GlobalSettingsCard({ defaultValues }: GlobalSettingsCardProps) {
                   />
                 </FormControl>
               </SettingsSwitchItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name='global.video_direct_url_models'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Models with direct video links')}</FormLabel>
+                <FormControl>
+                  <Input
+                    {...field}
+                    placeholder='dreamina-seedance-*,doubao-seedance-*'
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'Enter public model IDs separated by commas. A trailing * matches a prefix. Other models use authenticated downloads only. Leave empty to disable direct links.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
             )}
           />
 

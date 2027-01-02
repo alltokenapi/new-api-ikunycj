@@ -3,6 +3,8 @@
     "360": "360",
     "1000": "1000",
     "10000": "10000",
+    "Enter public model IDs separated by commas. A trailing * matches a prefix. Other models use authenticated downloads only. Leave empty to disable direct links.": "填写对外模型 ID，多个 ID 用英文逗号分隔，末尾加 * 可匹配前缀。其他模型仅支持鉴权下载。留空可关闭全部直链。",
+    "Models with direct video links": "返回原厂视频链接的模型",
     "\"default\": \"us-central1\", \"claude-3-5-sonnet-20240620\": \"europe-west1\"": "\"default\": \"us-central1\", \"claude-3-5-sonnet-20240620\": \"europe-west1\"",
     "#1 App": "#1 应用",
     "#1 Model": "#1 模型",

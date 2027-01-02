@@ -730,7 +730,7 @@
                     "video_url": {
                       "type": "string",
                       "format": "uri",
-                      "description": "任务完成且上游提供直链时返回。签名链接可能过期，请及时下载并妥善保管。也可携带本站 API Key 访问 GET /v1/videos/{task_id}/content 获取视频。不要将本站 API Key 发送至直链。"
+                      "description": "任务完成且对外模型开启直链时返回上游提供的下载地址。正式服默认对 Seedance 开启，Wan 系列省略此字段。签名链接可能过期，请及时下载并妥善保管。也可携带本站 API Key 访问 GET /v1/videos/{task_id}/content 获取视频。不要将本站 API Key 发送至直链。"
                     },
                     "progress": {
                       "type": "integer"
@@ -4374,7 +4374,7 @@
           "video_url": {
             "type": "string",
             "format": "uri",
-            "description": "任务完成且上游提供直链时返回。签名链接可能过期，请及时下载并妥善保管。也可携带本站 API Key 访问 GET /v1/videos/{task_id}/content 获取视频。不要将本站 API Key 发送至直链。"
+            "description": "任务完成且对外模型开启直链时返回上游提供的下载地址。正式服默认对 Seedance 开启，Wan 系列省略此字段。签名链接可能过期，请及时下载并妥善保管。也可携带本站 API Key 访问 GET /v1/videos/{task_id}/content 获取视频。不要将本站 API Key 发送至直链。"
           },
           "progress": {
             "type": "integer",

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"encoding/json"
+	"net/url"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	commonRelay "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/model_setting"
 	"gorm.io/gorm"
 )
 
@@ -237,6 +239,20 @@ func (t *Task) GetUpstreamTaskID() string {
 		return t.PrivateData.UpstreamTaskID
 	}
 	return t.TaskID
+}
+
+// PublicVideoURL controls disclosure only. Content downloads still use the stored result.
+func (t *Task) PublicVideoURL() string {
+	if t.Status != TaskStatusSuccess || !model_setting.VideoDirectURLEnabled(t.Properties.OriginModelName) {
+		return ""
+	}
+	raw := strings.TrimSpace(t.GetResultURL())
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil ||
+		strings.HasSuffix(u.Path, "/v1/videos/"+t.TaskID+"/content") {
+		return ""
+	}
+	return raw
 }
 
 // GetResultURL 获取任务结果 URL（视频地址等）

@@ -3,6 +3,8 @@
     "360": "360",
     "1000": "1000",
     "10000": "10000",
+    "Enter public model IDs separated by commas. A trailing * matches a prefix. Other models use authenticated downloads only. Leave empty to disable direct links.": "Enter public model IDs separated by commas. A trailing * matches a prefix. Other models use authenticated downloads only. Leave empty to disable direct links.",
+    "Models with direct video links": "Models with direct video links",
     "\"default\": \"us-central1\", \"claude-3-5-sonnet-20240620\": \"europe-west1\"": "\"default\": \"us-central1\", \"claude-3-5-sonnet-20240620\": \"europe-west1\"",
     "#1 App": "#1 App",
     "#1 Model": "#1 Model",

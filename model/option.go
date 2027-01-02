@@ -237,6 +237,14 @@ func SyncOptions(frequency int) {
 }
 
 func validateOptionValue(key string, value string) error {
+	if key == "global.video_direct_url_models" && strings.TrimSpace(value) != "" {
+		for entry := range strings.SplitSeq(value, ",") {
+			name := strings.TrimSuffix(strings.TrimSpace(entry), "*")
+			if name == "" || strings.ContainsAny(name, "* \r\n\t") {
+				return common.NewMessage("Invalid parameters")
+			}
+		}
+	}
 	if key == legacyAccessTokenRetireAtKey {
 		return errLegacyRetireAtReadOnly
 	}

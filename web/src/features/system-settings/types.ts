@@ -228,6 +228,7 @@ export type ContentSettings = {
 
 export type ModelSettings = {
   'global.pass_through_request_enabled': boolean
+  'global.video_direct_url_models': string
   'global.thinking_model_blacklist': string
   'global.chat_completions_to_responses_policy': string
   'general_setting.ping_interval_enabled': boolean
