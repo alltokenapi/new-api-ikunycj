@@ -5,6 +5,8 @@ import (
 )
 
 type TaskError struct {
+	// WanRejected is only set on definitive provider-side rejection.
+	WanRejected bool `json:"-"`
 	// NoRetry prevents duplicate upstream work after a response has been accepted.
 	NoRetry    bool               `json:"-"`
 	Code       string             `json:"code"`
