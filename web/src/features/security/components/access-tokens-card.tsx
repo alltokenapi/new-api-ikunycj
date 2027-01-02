@@ -89,7 +89,8 @@ export function AccessTokensCard() {
     [catalog]
   )
   const atLimit = !!list && !!catalog && list.items.length >= catalog.max_tokens
-  const now = Date.now()
+  const [openedAt] = useState(Date.now)
+  const now = Math.max(openedAt, access.list.dataUpdatedAt)
 
   const confirmRevoke = async () => {
     const target = revokeTarget
@@ -241,7 +242,7 @@ export function AccessTokensCard() {
       {catalog && (
         <AccessTokenCreateDialog
           open={createOpen}
-          hidden={access.showVerification}
+          hidden={access.hideFormDialog}
           catalog={catalog}
           pending={access.pending}
           onOpenChange={setCreateOpen}
@@ -252,7 +253,7 @@ export function AccessTokensCard() {
         <AccessTokenEditDialog
           key={editTarget.id}
           token={editTarget}
-          hidden={access.showVerification}
+          hidden={access.hideFormDialog}
           catalog={catalog}
           pending={access.updatePending}
           onClose={() => setEditTarget(null)}
