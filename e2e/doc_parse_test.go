@@ -6,17 +6,18 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/controller"
-	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
@@ -38,6 +39,9 @@ export function buildContentRequest(ctx){const item=(ctx.data.artifacts||[]).fin
 
 func TestDocumentPluginRunsGenericBatchArtifactChain(t *testing.T) {
 	service.InitHttpClient()
+	originalAddress := system_setting.TaskPublicAddress
+	system_setting.TaskPublicAddress = "https://artifacts.example.test"
+	t.Cleanup(func() { system_setting.TaskPublicAddress = originalAddress })
 	originalDB := model.DB
 	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
@@ -125,12 +129,23 @@ func TestDocumentPluginRunsGenericBatchArtifactChain(t *testing.T) {
 	queryContext.Params = gin.Params{{Key: "key", Value: task.TaskID}}
 	queryContext.Request = httptest.NewRequest(http.MethodGet, "/v1/tasks/"+task.TaskID+"/artifacts", nil)
 	controller.GetTaskArtifacts(queryContext)
-	require.Equal(t, http.StatusOK, queryRecorder.Code)
+	require.Equal(t, http.StatusOK, queryRecorder.Code, queryRecorder.Body.String())
 	var query struct {
-		Artifacts []map[string]any `json:"artifacts"`
+		Artifacts []struct {
+			Key        string `json:"key"`
+			ContentURL string `json:"content_url"`
+		} `json:"artifacts"`
 	}
 	require.NoError(t, common.Unmarshal(queryRecorder.Body.Bytes(), &query))
 	require.Len(t, query.Artifacts, 2)
+	for _, artifact := range query.Artifacts {
+		link, err := url.Parse(artifact.ContentURL)
+		require.NoError(t, err)
+		assert.Equal(t, "https", link.Scheme)
+		assert.Equal(t, "artifacts.example.test", link.Host)
+		assert.Equal(t, "/v1/tasks/"+task.TaskID+"/artifacts/"+artifact.Key+"/content", link.Path)
+		assert.True(t, service.VerifyTaskArtifactAccess(link.Query().Get(service.TaskArtifactAccessQueryParameter), task.TaskID, artifact.Key))
+	}
 
 	originalFetch := *system_setting.GetFetchSetting()
 	system_setting.GetFetchSetting().EnableSSRFProtection = true
