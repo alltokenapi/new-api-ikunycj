@@ -226,3 +226,57 @@ func TestGetOpenAIVideoRouteHandsNativeXAITaskToPluginQuery(t *testing.T) {
 		})
 	}
 }
+
+func TestGetOpenAIVideoRouteWanDirectURL(t *testing.T) {
+	setupRelayRouterTestDB(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Task{}))
+	require.NoError(t, model.DB.Create(&model.User{Id: 93, Username: "wan-fetch-user", Status: common.UserStatusEnabled, Group: "default", Quota: 100}).Error)
+	require.NoError(t, model.DB.Create(&model.Token{UserId: 93, Key: "wanfetch", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true}).Error)
+
+	engine := gin.New()
+	SetVideoRouter(engine)
+	SetTaskPluginProtocolRouter(engine)
+	const direct = "https://cdn.example/wan.mp4?Expires=123&Signature=a%2Bb%3D"
+	for _, tc := range []struct {
+		name    string
+		status  model.TaskStatus
+		result  string
+		wantURL bool
+	}{
+		{"completed", model.TaskStatusSuccess, direct, true},
+		{"queued", model.TaskStatusSubmitted, direct, false},
+		{"running", model.TaskStatusInProgress, direct, false},
+		{"failed", model.TaskStatusFailure, direct, false},
+		{"missing", model.TaskStatusSuccess, "", false},
+		{"proxy", model.TaskStatusSuccess, "https://gateway.example/v1/videos/task_wan_proxy/content", false},
+		{"inline", model.TaskStatusSuccess, "data:video/mp4;base64,ZGF0YQ==", false},
+		{"userinfo", model.TaskStatusSuccess, "https://user:pass@cdn.example/x.mp4", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := &model.Task{
+				TaskID: "task_wan_" + tc.name, Platform: "alibaba", UserId: 93, Group: "default",
+				Status: tc.status, Properties: model.Properties{OriginModelName: "wan3.0-video-nsfw"},
+				PrivateData: model.TaskPrivateData{ResultURL: tc.result, UpstreamTaskID: "private-wan-id"},
+			}
+			task.SetData(map[string]any{"output": map[string]any{"task_id": "private-wan-id", "video_url": direct}})
+			require.NoError(t, model.DB.Create(task).Error)
+			request := httptest.NewRequest(http.MethodGet, "/v1/videos/"+task.TaskID, nil)
+			request.Header.Set("Authorization", "Bearer sk-wanfetch")
+			recorder := httptest.NewRecorder()
+			engine.ServeHTTP(recorder, request)
+			require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+			var response map[string]any
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+			assert.Equal(t, task.TaskID, response["id"])
+			assert.Equal(t, tc.status.ToVideoStatus(), response["status"])
+			assert.NotContains(t, recorder.Body.String(), "private-wan-id")
+			if tc.wantURL {
+				assert.Contains(t, recorder.Header().Get("Cache-Control"), "no-store")
+				assert.Equal(t, direct, response["video_url"])
+			} else {
+				assert.NotContains(t, response, "video_url")
+				assert.NotContains(t, recorder.Body.String(), "Signature=")
+			}
+		})
+	}
+}

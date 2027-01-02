@@ -727,6 +727,11 @@
                     "status": {
                       "type": "string"
                     },
+                    "video_url": {
+                      "type": "string",
+                      "format": "uri",
+                      "description": "任务完成且上游提供直链时返回。签名链接可能过期，请及时下载并妥善保管。也可携带本站 API Key 访问 GET /v1/videos/{task_id}/content 获取视频。不要将本站 API Key 发送至直链。"
+                    },
                     "progress": {
                       "type": "integer"
                     },
@@ -4365,6 +4370,11 @@
               "failed"
             ],
             "example": "completed"
+          },
+          "video_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "任务完成且上游提供直链时返回。签名链接可能过期，请及时下载并妥善保管。也可携带本站 API Key 访问 GET /v1/videos/{task_id}/content 获取视频。不要将本站 API Key 发送至直链。"
           },
           "progress": {
             "type": "integer",

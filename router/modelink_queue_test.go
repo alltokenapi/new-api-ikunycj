@@ -160,6 +160,7 @@ func TestModelinkQueueSubmitPollAndRead(t *testing.T) {
 	result := call(http.MethodGet, "/v1/videos/"+submitted.ID, "ownerkey", "")
 	require.Equal(t, http.StatusOK, result.Code, result.Body.String())
 	var videoResult struct {
+		VideoURL string         `json:"video_url"`
 		Status   string         `json:"status"`
 		Model    string         `json:"model"`
 		Metadata map[string]any `json:"metadata"`
@@ -167,10 +168,12 @@ func TestModelinkQueueSubmitPollAndRead(t *testing.T) {
 	require.NoError(t, common.Unmarshal(result.Body.Bytes(), &videoResult))
 	assert.Equal(t, "completed", videoResult.Status)
 	assert.Equal(t, videoModel, videoResult.Model)
+	assert.Equal(t, "https://example.test/video.mp4", videoResult.VideoURL)
 	assert.Equal(t, "https://example.test/video.mp4", videoResult.Metadata["url"])
 
 	foreign := call(http.MethodGet, "/v1/videos/"+submitted.ID, "otherkey", "")
 	assert.Equal(t, http.StatusBadRequest, foreign.Code, foreign.Body.String())
+	assert.NotContains(t, foreign.Body.String(), "example.test/video.mp4")
 
 	sameModelOnNative := call(http.MethodPost, "/v1/videos", "otherkey", videoRequest)
 	require.Equal(t, http.StatusOK, sameModelOnNative.Code, sameModelOnNative.Body.String())

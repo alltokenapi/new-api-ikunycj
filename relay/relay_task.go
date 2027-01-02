@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -32,6 +33,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/sjson"
 )
 
 // structuredTaskUpstreamError projects only fields the native presenter may
@@ -600,6 +602,22 @@ func RelayTaskFetch(c *gin.Context, relayMode int) (taskResp *dto.TaskError) {
 	return
 }
 
+// The stored result is authoritative. Never advertise an inline payload or
+// the gateway's authenticated content fallback as a direct download.
+func withVideoResultURL(body []byte, task *model.Task) ([]byte, error) {
+	if task.Status != model.TaskStatusSuccess {
+		return sjson.DeleteBytes(body, "video_url")
+	}
+	raw := strings.TrimSpace(task.GetResultURL())
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil ||
+		strings.HasSuffix(u.Path, "/v1/videos/"+task.TaskID+"/content") {
+		return sjson.DeleteBytes(body, "video_url")
+	}
+	// Preserve the provider's original query encoding and signature.
+	return sjson.SetBytes(body, "video_url", raw)
+}
+
 func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *dto.TaskError) {
 	taskId := c.Param("task_id")
 	if taskId == "" {
@@ -633,12 +651,14 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 			return
 		}
 		if converter, ok := adaptor.(channel.OpenAIVideoConverter); ok {
-			openAIVideoData, err := converter.ConvertToOpenAIVideo(originTask)
-			if err != nil {
-				taskResp = service.TaskErrorWrapper(err, "convert_to_openai_video_failed", http.StatusInternalServerError)
-				return
+			respBody, err = converter.ConvertToOpenAIVideo(originTask)
+			if err == nil {
+				respBody, err = withVideoResultURL(respBody, originTask)
 			}
-			respBody = openAIVideoData
+			if err != nil {
+				return nil, service.TaskErrorWrapper(err, "convert_to_openai_video_failed", http.StatusInternalServerError)
+			}
+			c.Header("Cache-Control", "private, no-store")
 			return
 		}
 		taskResp = service.TaskErrorWrapperLocal(fmt.Errorf("not_implemented:%s", originTask.Platform), "not_implemented", http.StatusNotImplemented)
