@@ -292,7 +292,18 @@ func syncUpstream(ctx context.Context, upstreamId int64, force bool) SyncSummary
 			return fail("保存渠道快照失败: " + RedactError(err))
 		}
 		res.Skipped = "unit_change_pending"
-		updateUpstreamAfterRun(up, res, "partial", "quota_per_unit 已变化（原值 "+fmt.Sprintf("%d", up.QuotaPerUnit)+"，新值 "+fmt.Sprintf("%d", perUnit)+"），等待人工确认后恢复入账", 0, true)
+		unitErr := "quota_per_unit 已变化（原值 " + fmt.Sprintf("%d", up.QuotaPerUnit) + "，新值 " + fmt.Sprintf("%d", perUnit) + "），等待人工确认后恢复入账"
+		updateUpstreamAfterRun(up, res, "partial", unitErr, 0, true)
+		// 手动 job 必须收尾，否则会一直停留在 running
+		nowTs := common.GetTimestamp()
+		for _, jid := range res.JobIds {
+			_ = model.UpdateSupplySyncJob(jid, map[string]any{
+				"state":       model.SupplyJobStateFailed,
+				"finished_at": nowTs,
+				"error":       unitErr,
+				"summary":     summarized(res),
+			})
+		}
 		res.Warnings = append(res.Warnings, "unit_change_pending")
 		return res
 	}

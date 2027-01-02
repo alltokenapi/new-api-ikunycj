@@ -180,3 +180,48 @@ func newHTTPServer(t *testing.T, mux *http.ServeMux) string {
 	t.Cleanup(srv.Close)
 	return srv.URL
 }
+
+// 手动同步 job 遇到上游 quota_per_unit 变化时应进入终态，不能一直停在 running。
+func TestSyncRunUnitChangeFinishesManualJob(t *testing.T) {
+	truncateSupplyTables(t)
+	t.Setenv("SUPPLY_ENCRYPTION_KEY", "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff")
+	st := GetSupplySetting()
+	st.AllowPrivateUpstream = true
+	SetSupplySettingForTest(st)
+
+	fake := &syncFake{quotaPerUnit: 500000, channels: []map[string]any{
+		{"id": 10, "name": "c-10", "status": 1, "used_quota": 1000, "models": "gpt-4o", "group": "default"},
+	}}
+	base := fake.start(t)
+
+	enc, err := EncryptCredential("sk-upstream-token")
+	require.NoError(t, err)
+	up := &model.SupplyUpstream{
+		Name: "u-unit-job", Endpoint: base, AuthType: "token", TokenEnc: enc, TokenHint: "oken",
+		Mode: "open", CreatedAt: common.GetTimestamp(),
+	}
+	require.NoError(t, model.CreateSupplyUpstream(up))
+	_, err = BindExisting(BindExistingRequest{UpstreamId: up.Id, RemoteId: 10, ActorId: 1, ActorIp: "ip"})
+	require.NoError(t, err)
+
+	// 首轮同步：建立基线并缓存 quota_per_unit
+	res := RunSyncForUpstreamNow(context.Background(), up.Id)
+	require.Empty(t, res.Error, "res=%+v", res)
+
+	// 上游 quota_per_unit 变化后，管理员手动点同步
+	fake.mu.Lock()
+	fake.quotaPerUnit = 1000000
+	fake.mu.Unlock()
+	job := &model.SupplySyncJob{UpstreamId: up.Id, Kind: model.SupplyJobKindAll, Trigger: model.SupplyJobTriggerManual, State: model.SupplyJobStatePending}
+	require.NoError(t, model.CreateSupplySyncJob(job))
+
+	tick := RunSyncTickSafe(context.Background())
+	require.NotEmpty(t, tick.Runs)
+	assert.Equal(t, "unit_change_pending", tick.Runs[0].Skipped)
+
+	gotJob, err := model.GetSupplySyncJobById(job.Id)
+	require.NoError(t, err)
+	assert.Equal(t, model.SupplyJobStateFailed, gotJob.State, "unit_change 后手动 job 应离开 running，实际 state=%s", gotJob.State)
+	assert.Contains(t, gotJob.Error, "quota_per_unit")
+	assert.NotZero(t, gotJob.FinishedAt)
+}
