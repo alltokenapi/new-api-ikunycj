@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -1228,4 +1229,41 @@ func TestTaskReportsOnceAtTheFinalState(t *testing.T) {
 	sweepTimedOutTasks(context.Background())
 	sweepTimedOutTasks(context.Background())
 	assert.Equal(t, []string{"report_once:SUCCESS", "fails:FAILURE", "times_out:FAILURE"}, reported)
+}
+
+func TestVideoCallbackFollowsPublicModelAcrossChannels(t *testing.T) {
+	const direct = "https://cdn.example/movie.mp4?Signature=example"
+	previous := ssrfProtectedHTTPClient
+	t.Cleanup(func() { ssrfProtectedHTTPClient = previous })
+	events := make(chan []byte, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		assert.NotEmpty(t, r.Header.Get("Idempotency-Key"))
+		events <- body
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	ssrfProtectedHTTPClient = server.Client()
+	for _, id := range []string{"wan3.0", "wan3.0-video-prime", "wan3.0-video-nsfw", "wan3.0-video-prime-nsfw", "dreamina-seedance-2-5-260628", "doubao-seedance-2-0-260128"} {
+		t.Run(id, func(t *testing.T) {
+			task := &model.Task{
+				TaskID: "task_example", Status: model.TaskStatusSuccess,
+				Properties:  model.Properties{OriginModelName: id, UpstreamModelName: "other"},
+				PrivateData: model.TaskPrivateData{CallbackURL: server.URL, ResultURL: direct},
+				FailReason:  direct, // Old tasks also stored results here.
+			}
+			require.NoError(t, sendVideoTaskCallback(task))
+			raw := <-events
+			var event map[string]any
+			require.NoError(t, common.Unmarshal(raw, &event))
+			assert.Equal(t, "completed", event["status"])
+			if strings.HasPrefix(id, "wan") {
+				assert.NotContains(t, event, "video_url")
+				assert.NotContains(t, string(raw), "cdn.example")
+			} else {
+				assert.Equal(t, direct, event["video_url"])
+			}
+		})
+	}
 }

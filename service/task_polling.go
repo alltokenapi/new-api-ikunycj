@@ -775,11 +775,18 @@ func bulkFailedTasks(upstreamIDs []string, tasks map[string]*model.Task) []*mode
 }
 
 func sendVideoTaskCallback(task *model.Task) error {
-	payload, err := common.Marshal(map[string]any{
+	event := map[string]any{
 		"id": task.TaskID, "object": "video", "status": task.Status.ToVideoStatus(),
-		"model": task.Properties.OriginModelName, "video_url": task.GetResultURL(),
-		"error": task.FailReason,
-	})
+		"model": task.Properties.OriginModelName,
+		"error": "",
+	}
+	if task.Status == model.TaskStatusFailure {
+		event["error"] = task.PublicFailReason()
+	}
+	if direct := task.PublicVideoURL(); direct != "" {
+		event["video_url"] = direct
+	}
+	payload, err := common.Marshal(event)
 	if err != nil {
 		return err
 	}

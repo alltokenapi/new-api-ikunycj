@@ -9,7 +9,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -602,20 +601,16 @@ func RelayTaskFetch(c *gin.Context, relayMode int) (taskResp *dto.TaskError) {
 	return
 }
 
-// The stored result is authoritative. Never advertise an inline payload or
-// the gateway's authenticated content fallback as a direct download.
 func withVideoResultURL(body []byte, task *model.Task) ([]byte, error) {
-	if task.Status != model.TaskStatusSuccess {
-		return sjson.DeleteBytes(body, "video_url")
+	if raw := task.PublicVideoURL(); raw != "" {
+		return sjson.SetBytes(body, "video_url", raw)
 	}
-	raw := strings.TrimSpace(task.GetResultURL())
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil ||
-		strings.HasSuffix(u.Path, "/v1/videos/"+task.TaskID+"/content") {
-		return sjson.DeleteBytes(body, "video_url")
+	// Some adapters also emit the provider URL in metadata.
+	body, err := sjson.DeleteBytes(body, "metadata.url")
+	if err != nil {
+		return nil, err
 	}
-	// Preserve the provider's original query encoding and signature.
-	return sjson.SetBytes(body, "video_url", raw)
+	return sjson.DeleteBytes(body, "video_url")
 }
 
 func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *dto.TaskError) {
@@ -765,7 +760,7 @@ func tryRealtimeFetch(task *model.Task, isOpenAIVideoAPI bool) []byte {
 		"metadata": nil,
 		"status":   mapTaskStatusToSimple(task.Status),
 		"task_id":  task.TaskID,
-		"url":      task.GetResultURL(),
+		"url":      task.PublicVideoURL(),
 	}
 	respBody, _ := common.Marshal(dto.TaskResponse[any]{
 		Code: "success",
@@ -814,7 +809,7 @@ func mapTaskStatusToSimple(status model.TaskStatus) string {
 }
 
 func TaskModel2Dto(task *model.Task) *dto.TaskDto {
-	return &dto.TaskDto{
+	item := &dto.TaskDto{
 		ID:         task.ID,
 		CreatedAt:  task.CreatedAt,
 		UpdatedAt:  task.UpdatedAt,
@@ -836,4 +831,17 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		Username:   task.Username,
 		Data:       task.PublicData(),
 	}
+	switch item.Action {
+	case constant.TaskActionTextToVideo, constant.TaskActionImageToVideo, constant.TaskActionFirstTailToVideo,
+		constant.TaskActionReferenceToVideo, constant.TaskActionRemix:
+		item.ResultURL = task.PublicVideoURL()
+		if item.ResultURL == "" && task.Status == model.TaskStatusSuccess {
+			// Provider payloads can repeat the private link under arbitrary keys.
+			item.Data = nil
+			if task.HasLegacyResultURL() {
+				item.FailReason = ""
+			}
+		}
+	}
+	return item
 }

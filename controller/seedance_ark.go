@@ -36,7 +36,9 @@ func ArkSeedanceTaskFetch(c *gin.Context) {
 		body["status"] = "running"
 	case model.TaskStatusSuccess:
 		body["status"] = "succeeded"
-		body["content"] = gin.H{"video_url": task.GetResultURL()}
+		if direct := task.PublicVideoURL(); direct != "" {
+			body["content"] = gin.H{"video_url": direct}
+		}
 		// Only forward documented, observed usage. Some queues do not report tokens.
 		type usage struct {
 			Completion *int `json:"completion_tokens,omitempty"`
