@@ -70,6 +70,8 @@ func TestVideoUsageSettlement(t *testing.T) {
 		{`{"completion_tokens":20000001}`, relaycommon.VideoRates{VideoTokenUSDPerMillion: 10.7}, 0},
 		{`{"completion_tokens":-1}`, relaycommon.VideoRates{VideoTokenUSDPerMillion: 10.7}, 0},
 		{`{"input_video_duration":4.5,"output_video_duration":5}`, relaycommon.VideoRates{VideoSecondUSD: 0.1, ReferenceVideoSeconds: 4.25}, 0.95},
+		{`{"served_model":"wan3.0-video","output_video_duration":2}`, relaycommon.VideoRates{VideoSecondUSD: 0.068, VideoStandardSecondUSD: 0.05}, 0.10},
+		{`{"served_model":"wan3.0-video-prime","output_video_duration":2}`, relaycommon.VideoRates{VideoSecondUSD: 0.068, VideoStandardSecondUSD: 0.05}, 0.136},
 		{`{}`, relaycommon.VideoRates{VideoSecondUSD: 0.1}, 0},
 	} {
 		amount, ok := completedVideoUSD([]byte(`{"usage":`+tc.usage+`}`), tc.rates)

@@ -1135,6 +1135,7 @@ type OriginTaskRef struct {
 
 // VideoRates is persisted with the task so completion uses the submission price.
 type VideoRates struct {
+	VideoStandardSecondUSD  float64 `json:"video_standard_second_usd,omitempty"`
 	VideoSecondUSD          float64 `json:"video_second_usd,omitempty"`
 	ReferenceVideoSeconds   float64 `json:"reference_video_seconds,omitempty"`
 	VideoTokenUSDPerMillion float64 `json:"video_token_usd_per_million,omitempty"`

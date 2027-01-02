@@ -1023,7 +1023,19 @@ func completedVideoUSD(data []byte, rates relaycommon.VideoRates) (float64, bool
 	}
 	if rates.VideoSecondUSD > 0 {
 		seconds, ok := wanCompletedVideoSeconds(data, rates.ReferenceVideoSeconds)
-		return seconds * rates.VideoSecondUSD, ok
+		rate := rates.VideoSecondUSD
+		// DashScope can serve a Prime request at the standard tier.
+		if rates.VideoStandardSecondUSD > 0 {
+			var result struct {
+				Usage struct {
+					Served string `json:"served_model"`
+				} `json:"usage"`
+			}
+			if common.Unmarshal(data, &result) == nil && result.Usage.Served == "wan3.0-video" {
+				rate = min(rate, rates.VideoStandardSecondUSD)
+			}
+		}
+		return seconds * rate, ok
 	}
 	return 0, false
 }

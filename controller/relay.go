@@ -744,7 +744,8 @@ func executeTaskSubmissionWith(
 		storeBeforeReply := c.Request.URL.Path == constant.ArkVideoTaskPath ||
 			channel.Type == constant.ChannelTypeModelink || channel.Type == constant.ChannelTypeBytePlusVideo ||
 			constant.IsRavenzoneVideoResource(channel.Type, channel.GetBaseURL()) ||
-			constant.IsWanAPIResource(channel.GetBaseURL()) || constant.IsArtsMCPResource(channel.GetBaseURL())
+			constant.IsWanAPIResource(channel.GetBaseURL()) || constant.IsArtsMCPResource(channel.GetBaseURL()) ||
+			(constant.IsVideoTaskSubmissionPath(c.Request.URL.Path) && constant.IsWanJapanResource(channel.GetBaseURL()))
 		if storeBeforeReply && taskErr.StatusCode >= http.StatusInternalServerError {
 			diagnostics.attemptFailed(retryParam.GetRetry()+1, channel, taskErr, false)
 			break
@@ -929,7 +930,8 @@ func presentTaskSubmission(c *gin.Context, outcome *taskSubmissionOutcome) {
 		doubao.WriteSubmitted(c, outcome.RelayInfo)
 		return
 	}
-	if constant.IsWanAPIResource(channelBaseUrl) || constant.IsArtsMCPResource(channelBaseUrl) {
+	if constant.IsWanAPIResource(channelBaseUrl) || constant.IsArtsMCPResource(channelBaseUrl) ||
+		(channelType == constant.ChannelTypeAli && c.Request != nil && constant.IsVideoTaskSubmissionPath(c.Request.URL.Path) && constant.IsWanJapanResource(channelBaseUrl)) {
 		diagnostics.present(outcome.Task, "wan_submit")
 		c.JSON(http.StatusOK, gin.H{"id": outcome.Task.TaskID, "task_id": outcome.Task.TaskID, "object": "video", "model": outcome.Task.Properties.OriginModelName, "status": "queued", "created_at": outcome.Task.CreatedAt})
 		return

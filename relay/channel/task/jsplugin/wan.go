@@ -242,3 +242,35 @@ func (t wanVideoTerms) billingRatios(prime bool) map[string]float64 {
 	}
 	return map[string]float64{"seconds": float64(t.duration), "resolution": ratio}
 }
+
+// Project only validated gateway fields into the Alibaba plugin. In particular,
+// a client cannot replace media or duration via vendor metadata after pricing.
+func dashScopeWanBody(request, inputs map[string]any) map[string]any {
+	body := map[string]any{"prompt": request["prompt"], "model": request["model"]}
+	for _, key := range []string{"negative_prompt", "watermark"} {
+		if v, ok := request[key]; ok {
+			body[key] = v
+		}
+	}
+	for _, key := range []string{"seed", "ratio", "prompt_extend", "audio"} {
+		if v, ok := inputs[key]; ok {
+			body[key] = v
+		}
+	}
+	var media []map[string]string
+	for _, key := range []string{"first_frame", "last_frame", "reference_images", "reference_videos", "reference_audios", "file", "link"} {
+		role := strings.TrimSuffix(key, "s")
+		switch v := inputs[key].(type) {
+		case string:
+			media = append(media, map[string]string{"type": role, "url": v})
+		case []string:
+			for _, address := range v {
+				media = append(media, map[string]string{"type": role, "url": address})
+			}
+		}
+	}
+	if len(media) > 0 {
+		body["media"] = media
+	}
+	return body
+}
