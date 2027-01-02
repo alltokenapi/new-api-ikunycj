@@ -114,6 +114,9 @@ func sweepTimedOutTasks(ctx context.Context) {
 	timedOutCount := 0
 
 	for _, task := range tasks {
+		if task.Status == model.TaskStatusSwitching {
+			continue
+		}
 		isLegacy := task.SubmitTime > 0 && task.SubmitTime < model.TaskRefundLegacyCutoff
 
 		oldStatus := task.Status
@@ -143,6 +146,9 @@ func sweepTimedOutTasks(ctx context.Context) {
 			RefundTaskQuota(ctx, task, reason)
 		}
 		reportFinalTask(task)
+		if task.PrivateData.WanRetry != nil {
+			deliverVideoCallback(ctx, task)
+		}
 	}
 
 	if timedOutCount > 0 {
@@ -178,6 +184,16 @@ func RunTaskPollingOnce(ctx context.Context, report func(processed, total int)) 
 	summary.UnfinishedTasks = len(allTasks)
 	platformTask := make(map[constant.TaskPlatform][]*model.Task)
 	for _, t := range allTasks {
+		if t.Status == model.TaskStatusSwitching {
+			// The replacement POST might have reached the provider before a crash.
+			// Never submit it a second time. Allow the active worker to finish first.
+			if t.UpdatedAt < time.Now().Add(-3*time.Minute).Unix() {
+				if err := failTaskFromPoll(ctx, GetTaskAdaptorFunc(t.Platform), t, t.Status, "Video channel switch interrupted; acceptance unknown"); err != nil {
+					logger.LogError(ctx, common.LogText("failed to close interrupted switch for task %s: %v", t.TaskID, err))
+				}
+			}
+			continue
+		}
 		platformTask[t.Platform] = append(platformTask[t.Platform], t)
 	}
 
@@ -626,6 +642,15 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		return recordPollFailure(ctx, adaptor, task, snap.Status, pollClassUnrecognized, resp.StatusCode, unrecognizedPollDetail(taskResult.Reason, responseBody))
 	}
 
+	if parsedStatus == model.TaskStatusFailure && shouldSwitchWan(task, resp.StatusCode, responseBody, taskResult) {
+		handled, err := switchWanChannel(ctx, task, snap.Status)
+		if handled || err != nil {
+			return err
+		}
+		// The claim won, but no replacement accepted the task. Only this worker
+		// can now finalize the original failure and refund its reservation.
+		snap.Status = model.TaskStatusSwitching
+	}
 	task.Data = redactVideoResponseBody(responseBody)
 	if len(taskResult.PluginState) > 0 {
 		task.PrivateData.PluginState = taskResult.PluginState
@@ -685,10 +710,10 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		won, err := task.UpdateWithStatus(snap.Status)
 		if err != nil {
 			logger.LogError(ctx, common.LogText("UpdateWithStatus failed for task %s: %s", task.TaskID, err.Error()))
-			shouldFinalizeBilling = false
+			return err
 		} else if !won {
 			logger.LogWarn(ctx, common.LogText("Task %s CAS lost or no-op update, skip billing", task.TaskID))
-			shouldFinalizeBilling = false
+			return nil
 		}
 	} else if !snap.Equal(task.Snapshot()) {
 		if _, err := task.UpdateWithStatus(snap.Status); err != nil {
@@ -702,7 +727,14 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	if shouldFinalizeBilling {
 		finalizeTerminalTask(ctx, adaptor, task, taskResult)
 	}
-	if isDone && task.PrivateData.CallbackURL != "" && !task.PrivateData.CallbackSent &&
+	if isDone {
+		deliverVideoCallback(ctx, task)
+	}
+	return nil
+}
+
+func deliverVideoCallback(ctx context.Context, task *model.Task) {
+	if task.PrivateData.CallbackURL != "" && !task.PrivateData.CallbackSent &&
 		(task.PrivateData.CallbackNextAt == 0 || time.Now().Unix() >= task.PrivateData.CallbackNextAt) {
 		if err := sendVideoTaskCallback(task); err != nil {
 			task.PrivateData.CallbackAttempts++
@@ -721,8 +753,6 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 			}
 		}
 	}
-
-	return nil
 }
 
 // finalizeTerminalTask 终态统一收尾（状态 CAS 赢家调用，恰好一次）：采样 + 结算 + 失败兜底退款。
@@ -972,6 +1002,9 @@ func failTaskFromPoll(ctx context.Context, adaptor TaskPollingAdaptor, task *mod
 		return nil
 	}
 	finalizeTerminalTask(ctx, adaptor, task, relaycommon.FailTaskInfo(reason))
+	if task.PrivateData.WanRetry != nil {
+		deliverVideoCallback(ctx, task)
+	}
 	return nil
 }
 

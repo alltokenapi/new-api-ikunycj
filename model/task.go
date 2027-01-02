@@ -19,10 +19,18 @@ import (
 
 type TaskStatus string
 
+// PublicStatus keeps the internal replacement claim out of client responses.
+func (t TaskStatus) PublicStatus() string {
+	if t == TaskStatusSwitching {
+		return TaskStatusQueued
+	}
+	return string(t)
+}
+
 func (t TaskStatus) ToVideoStatus() string {
 	var status string
 	switch t {
-	case TaskStatusNotStart, TaskStatusQueued, TaskStatusSubmitted:
+	case TaskStatusNotStart, TaskStatusQueued, TaskStatusSubmitted, TaskStatusSwitching:
 		status = dto.VideoStatusQueued
 	case TaskStatusInProgress:
 		status = dto.VideoStatusInProgress
@@ -44,6 +52,7 @@ const (
 	TaskStatusFailure               = "FAILURE"
 	TaskStatusSuccess               = "SUCCESS"
 	TaskStatusUnknown               = "UNKNOWN"
+	TaskStatusSwitching             = "SWITCHING"
 )
 
 // TaskRefundLegacyCutoff separates tasks created before timeout refunds were
@@ -111,10 +120,21 @@ func (m Properties) Value() (driver.Value, error) {
 	return string(b), nil
 }
 
+// WanRetry records the ordered, group-scoped candidates remaining after
+// submission. Request is authenticated ciphertext, removed at completion.
+type WanRetry struct {
+	Remaining []int  `json:"remaining,omitempty"`
+	Tried     []int  `json:"tried"`
+	Request   []byte `json:"request,omitempty"`
+	UserGroup string `json:"user_group,omitempty"`
+	Path      string `json:"path,omitempty"`
+}
+
 type TaskPrivateData struct {
-	Key            string `json:"key,omitempty"`
-	UpstreamTaskID string `json:"upstream_task_id,omitempty"` // 上游真实 task ID
-	ResultURL      string `json:"result_url,omitempty"`       // 任务成功后的结果 URL（视频地址等）
+	WanRetry       *WanRetry `json:"wan_retry,omitempty"`
+	Key            string    `json:"key,omitempty"`
+	UpstreamTaskID string    `json:"upstream_task_id,omitempty"` // 上游真实 task ID
+	ResultURL      string    `json:"result_url,omitempty"`       // 任务成功后的结果 URL（视频地址等）
 	// Execution records safe, immutable request provenance. It lives next to
 	// other private task state so public task DTOs cannot expose it by accident.
 	Execution *TaskExecutionSnapshot `json:"execution,omitempty"`
@@ -282,7 +302,7 @@ func (p TaskPrivateData) Value() (driver.Value, error) {
 		p.Execution == nil && p.BillingSource == "" && p.SubscriptionId == 0 &&
 		p.TokenId == 0 && p.NodeName == "" && p.BillingContext == nil &&
 		!p.ResponsesBackground && len(p.PluginState) == 0 && p.PollFailures == 0 &&
-		!p.ResultDiscarded && p.RequestPlugins == nil {
+		!p.ResultDiscarded && p.RequestPlugins == nil && p.WanRetry == nil {
 		return nil, nil
 	}
 	// 同 Properties.Value:string 避免 PG simple protocol 的 bytea 编码。
@@ -312,7 +332,8 @@ func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) 
 	if relayInfo != nil && relayInfo.ChannelMeta != nil {
 		// A New API channel may rotate between several gateway tokens, so the
 		// task keeps the key that submitted it and polls with the same identity.
-		if relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeGemini ||
+		if (relayInfo.ChannelIsMultiKey && constant.IsWanJapanResource(relayInfo.ChannelBaseUrl)) ||
+			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeGemini ||
 			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeVertexAi ||
 			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeModelink ||
 			(relayInfo.ChannelIsMultiKey && (relayInfo.ChannelType == constant.ChannelTypeBytePlusVideo ||
@@ -638,7 +659,16 @@ func (t *Task) UpdateQuota() error {
 // falls back to INSERT ON CONFLICT when the WHERE-guarded UPDATE matches
 // zero rows, which silently bypasses the CAS guard.
 func (t *Task) UpdateWithStatus(fromStatus TaskStatus) (bool, error) {
-	result := DB.Model(t).Where("status = ?", fromStatus).Select("*").Updates(t)
+	query := DB.Model(t).Where("status = ?", fromStatus)
+	// A late poll of the previous channel can see the same status again
+	// after failover. It must never overwrite the replacement or settle it.
+	if retry := t.PrivateData.WanRetry; retry != nil {
+		query = query.Where("channel_id = ?", t.ChannelId)
+		if t.Status == TaskStatusFailure || t.Status == TaskStatusSuccess {
+			retry.Request = nil
+		}
+	}
+	result := query.Select("*").Updates(t)
 	if result.Error != nil {
 		return false, result.Error
 	}

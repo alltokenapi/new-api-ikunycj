@@ -16,7 +16,7 @@ func BuildTaskPluginView(task *model.Task) (dto.TaskView, error) {
 	view := dto.TaskView{
 		TaskID:     task.TaskID,
 		Platform:   string(task.Platform),
-		Status:     string(task.Status),
+		Status:     task.Status.PublicStatus(),
 		Progress:   task.Progress,
 		FailReason: task.PublicFailReason(),
 		CreatedAt:  createdAt,

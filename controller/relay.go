@@ -666,7 +666,13 @@ func executeTaskSubmissionWith(
 		Retry:       common.GetPointer(0),
 	}
 
-	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
+	wan := relay.IsWanSubmission(c, relayInfo.OriginModelName)
+	var backups *model.WanRetry
+	budget := common.RetryTimes
+	if wan {
+		budget = 0
+	}
+	for ; retryParam.GetRetry() <= budget; retryParam.IncreaseRetry() {
 		relayInfo.RetryIndex = retryParam.GetRetry()
 		relayInfo.RuntimeHeadersOverride = nil
 		relayInfo.UseRuntimeHeadersOverride = false
@@ -679,7 +685,13 @@ func executeTaskSubmissionWith(
 		}
 		var channel *model.Channel
 
-		if lockedCh, ok := relayInfo.LockedChannel.(*model.Channel); ok && lockedCh != nil {
+		if wan && retryParam.GetRetry() > 0 {
+			channel = relay.NextWanChannel(c, backups, relayInfo.UsingGroup, relayInfo.OriginModelName)
+			if channel == nil {
+				break
+			}
+			policy.BeginAttempt(channel, relayInfo.UsingGroup)
+		} else if lockedCh, ok := relayInfo.LockedChannel.(*model.Channel); ok && lockedCh != nil {
 			channel = lockedCh
 			policy.BeginAttempt(channel, relayInfo.UsingGroup)
 			if retryParam.GetRetry() > 0 {
@@ -695,6 +707,12 @@ func executeTaskSubmissionWith(
 				logger.LogError(c, channelErr.Error())
 				taskErr = service.TaskErrorWrapperLocal(channelErr.Err, "get_channel_failed", channelErr.StatusCode)
 				break
+			}
+		}
+		if wan && retryParam.GetRetry() == 0 {
+			backups = relay.WanFallbackPlan(c, relayInfo, channel.Id)
+			if backups != nil {
+				budget = len(backups.Remaining)
 			}
 		}
 		diagnostics.attempt(retryParam.GetRetry()+1, channel, relayInfo.LockedChannel != nil)
@@ -726,7 +744,13 @@ func executeTaskSubmissionWith(
 
 		taskAPIError := taskSubmissionAPIError(taskErr)
 		relayInfo.LastError = taskAPIError
-		decision := decideTaskRetry(c, taskErr, common.RetryTimes-retryParam.GetRetry())
+		decision := decideTaskRetry(c, taskErr, budget-retryParam.GetRetry())
+		if wan {
+			decision = service.PolicyDecision{Action: "stop", Reason: "wan_no_safe_fallback", Source: "system"}
+			if backups != nil && len(backups.Remaining) > 0 && relay.CanRetryWan(taskErr) && !c.Writer.Written() && !service.ShouldSkipRetryAfterChannelAffinityFailure(c) {
+				decision = service.PolicyDecision{Action: "retry", Reason: "wan_channel_rejected", Source: "system"}
+			}
+		}
 		service.RecordPolicyFailure(c, channel.Id, taskAPIError, decision)
 		if !taskErr.LocalError {
 			processChannelError(c,
@@ -746,7 +770,7 @@ func executeTaskSubmissionWith(
 			constant.IsRavenzoneVideoResource(channel.Type, channel.GetBaseURL()) ||
 			constant.IsWanAPIResource(channel.GetBaseURL()) || constant.IsArtsMCPResource(channel.GetBaseURL()) ||
 			(constant.IsVideoTaskSubmissionPath(c.Request.URL.Path) && constant.IsWanJapanResource(channel.GetBaseURL()))
-		if storeBeforeReply && taskErr.StatusCode >= http.StatusInternalServerError {
+		if !wan && storeBeforeReply && taskErr.StatusCode >= http.StatusInternalServerError {
 			diagnostics.attemptFailed(retryParam.GetRetry()+1, channel, taskErr, false)
 			break
 		}
@@ -824,6 +848,9 @@ func executeTaskSubmissionWith(
 	}
 	task.Quota = result.Quota
 	task.Data = result.TaskData
+	if result.Immediate == nil {
+		relay.RetainWanRetry(c, task, backups)
+	}
 	if len(result.PluginState) > 0 {
 		task.PrivateData.PluginState = result.PluginState
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/plugins"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
@@ -929,4 +930,53 @@ export function extractUsage() { return {seconds:2}; }
 			assert.Equal(t, tc.expressions["retry-b::declared-model"], info.TieredBillingSnapshot.ExprString)
 		})
 	}
+}
+
+func TestWanFallbackRespectsGroupPriorityAndPins(t *testing.T) {
+	db := setupRelayChannelDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Ability{}))
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+	info := &relaycommon.RelayInfo{OriginModelName: "wan3.0", UsingGroup: "wan_48", TaskRelayInfo: &relaycommon.TaskRelayInfo{}}
+	require.True(t, IsWanSubmission(c, info.OriginModelName))
+	require.False(t, IsWanSubmission(c, "dreamina-seedance-2-5-260628"))
+	for id, p := range []int64{10, 5, 8, 8, 12} {
+		id++
+		group := "wan_48"
+		if id == 5 {
+			group = "default"
+		}
+		ch := &model.Channel{Id: id, Name: "fixture", Type: constant.ChannelTypeSora, Priority: &p, Status: common.ChannelStatusEnabled, Key: "fixture", Group: group, Models: "wan3.0"}
+		require.NoError(t, db.Create(ch).Error)
+		require.NoError(t, db.Create(&model.Ability{ChannelId: id, Group: group, Model: info.OriginModelName, Priority: &p, Enabled: true}).Error)
+	}
+	plan := WanFallbackPlan(c, info, 1)
+	require.NotNil(t, plan)
+	require.Equal(t, []int{3, 4, 2}, plan.Remaining)
+	require.NoError(t, db.Model(&model.Ability{}).Where("channel_id = ?", 4).Update("enabled", false).Error)
+	plan.Remaining = append(plan.Remaining, 1, 3)
+	source, err := plugins.Source("sora")
+	require.NoError(t, err)
+	registry := pluginruntime.NewRegistry()
+	_, err = registry.RegisterFactory(source, pluginruntime.Options{Key: "sora"})
+	require.NoError(t, err)
+	c.Set(pluginruntime.ContextKeyPinnedPlugin, pluginruntime.PinnedPlugin{Generation: registry.Generation()})
+	c.Set("platform", "stale")
+	for _, expected := range []int{3, 2} {
+		ch := NextWanChannel(c, plan, info.UsingGroup, info.OriginModelName)
+		require.NotNil(t, ch)
+		require.Equal(t, expected, ch.Id)
+		pinned, ok := common.GetContextKeyType[pluginruntime.PinnedPlugin](c, pluginruntime.ContextKeyPinnedPlugin)
+		require.True(t, ok)
+		require.NotNil(t, pinned.Plugin)
+		require.Equal(t, "sora", pinned.Plugin.Meta.Key)
+		require.Empty(t, c.GetString("platform"))
+	}
+	require.Nil(t, NextWanChannel(c, plan, info.UsingGroup, info.OriginModelName))
+	require.Equal(t, []int{1, 3, 2}, plan.Tried)
+	service.GetChannelConstraints(c).AddPin(dto.ChannelPin{ChannelId: 1, RetryMode: dto.PinRetrySingleAttempt})
+	require.Nil(t, WanFallbackPlan(c, info, 1))
+	require.False(t, CanRetryWan(&dto.TaskError{WanRejected: true, NoRetry: true}))
+	require.False(t, CanRetryWan(&dto.TaskError{WanRejected: true, LocalError: true}))
+	require.False(t, CanRetryWan(&dto.TaskError{StatusCode: 429}))
 }

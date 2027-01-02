@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -257,6 +258,11 @@ func ApplyOriginTaskAffinity(c *gin.Context, info *relaycommon.RelayInfo) *dto.T
 // 构建/发送/解析上游请求 → 提交后计费调整(AdjustBillingOnSubmit)。
 // 共享控制器编排负责未落库退款、最终额度预留、落库和结算。
 func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitResult, *dto.TaskError) {
+	return submitTask(c, info, nil)
+}
+
+// replacement is supplied only by the poller for an already reserved task.
+func submitTask(c *gin.Context, info *relaycommon.RelayInfo, replacement *model.Task) (*TaskSubmitResult, *dto.TaskError) {
 	info.InitChannelMeta(c)
 
 	// The attempt's late request plugins see the client body before it is
@@ -419,7 +425,15 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 
 	// 7. 预扣费：首次尝试创建计费会话；重试时会话已存在，换到更贵的渠道要在
 	//    发起上游请求前补足预扣，余额不足就不发请求。
-	if info.Billing != nil || !info.PriceData.FreeModel {
+	if replacement != nil {
+		snapshot := replacement.PrivateData.BillingContext
+		if snapshot == nil || snapshot.TieredSnapshot != nil || info.TieredBillingSnapshot != nil ||
+			info.VideoSecondUSD <= 0 || info.VideoSecondUSD != snapshot.VideoSecondUSD ||
+			info.ReferenceVideoSeconds != snapshot.ReferenceVideoSeconds || info.PriceData.Quota != replacement.Quota ||
+			info.PriceData.GroupRatioInfo.GroupRatio != snapshot.GroupRatio || !info.PriceData.UsePrice {
+			return nil, service.TaskErrorWrapperLocal(errors.New("replacement does not match the original reservation"), "video_price_mismatch", http.StatusConflict)
+		}
+	} else if info.Billing != nil || !info.PriceData.FreeModel {
 		info.ForcePreConsume = true
 		if apiErr := service.PreConsumeBilling(c, info.PriceData.Quota, info); apiErr != nil {
 			return nil, service.TaskErrorFromAPIError(apiErr)
@@ -448,7 +462,15 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	// 9. 发送请求
 	resp, err := adaptor.DoRequest(c, info, requestBody)
 	if err != nil {
-		return nil, service.TaskErrorWrapper(err, "do_request_failed", http.StatusInternalServerError, common.UpstreamAddresses(c)...)
+		failure := service.TaskErrorWrapper(err, "do_request_failed", http.StatusInternalServerError, common.UpstreamAddresses(c)...)
+		// A failed initial dial sent no HTTP body. Read/write errors, timeouts,
+		// and disconnects after submission leave upstream acceptance uncertain.
+		var op *net.OpError
+		if IsWanSubmission(c, info.OriginModelName) && c.Request.Context().Err() == nil &&
+			errors.As(err, &op) && op.Op == "dial" && !op.Timeout() {
+			failure.WanRejected = true
+		}
+		return nil, failure
 	}
 	if resp == nil {
 		return nil, service.TaskErrorWrapperLocal(errors.New("upstream returned an empty response"), "fail_to_fetch_task", http.StatusBadGateway)
@@ -465,8 +487,12 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 				Upstream: structuredTaskUpstreamError(resp),
 			}
 		}
-		responseBody, _ := io.ReadAll(resp.Body)
-		return nil, service.TaskErrorWrapper(errors.New(string(responseBody)), "fail_to_fetch_task", resp.StatusCode, common.UpstreamAddresses(c)...)
+		responseBody, readErr := io.ReadAll(resp.Body)
+		failure := service.TaskErrorWrapper(errors.New(string(responseBody)), "fail_to_fetch_task", resp.StatusCode, common.UpstreamAddresses(c)...)
+		if readErr == nil && IsWanSubmission(c, info.OriginModelName) {
+			failure.WanRejected = service.WanFailureRetryable(resp.StatusCode, responseBody, "", false)
+		}
+		return nil, failure
 	}
 
 	// 10. Parse only. The controller presents the response after the durable
@@ -779,7 +805,7 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		ChannelId:  task.ChannelId,
 		Quota:      task.Quota,
 		Action:     constant.NormalizeTaskAction(task.Action),
-		Status:     string(task.Status),
+		Status:     task.Status.PublicStatus(),
 		FailReason: task.PublicFailReason(),
 		ResultURL:  task.GetResultURL(),
 		SubmitTime: task.SubmitTime,
