@@ -24,12 +24,13 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { getPricing } from '../api'
 import { videoPricing } from '../lib/video-pricing'
+import { usePricingQueryKey } from './use-pricing-query-key'
 
 export function usePricingData(enabled = true) {
   const { status } = useStatus()
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['pricing'],
+    queryKey: usePricingQueryKey(['pricing']),
     queryFn: async () => requireServerSuccess(await getPricing()),
     staleTime: 5 * 60 * 1000,
     enabled,

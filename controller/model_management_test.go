@@ -1850,3 +1850,28 @@ export function parseTaskResult(){return {};}
 		})
 	}
 }
+
+func TestPrivatePricingFilteringKeepsSharedProviderMetadataIsolated(t *testing.T) {
+	cached := []model.Pricing{{
+		ModelName:       "shared-video",
+		EnableGroup:     []string{"default", "private"},
+		OrdinaryPricing: true, OrdinaryPricingGroups: []string{"default"},
+		BillingPluginUsageSchemas: map[string]map[string]jsplugin.UsageFieldSchema{"previous": {}},
+		BillingPluginVariants: []model.PricingPluginVariant{{
+			PluginKey: "private-provider", EnableGroups: []string{"private"},
+			BillingUsageSchema: map[string]jsplugin.UsageFieldSchema{"seconds": {Type: "number", Unit: "second"}},
+		}},
+	}}
+	public := filterPricingByUsableGroups(cached, map[string]string{"default": "Public"})
+	require.Len(t, public, 1)
+	assert.Equal(t, []string{"default"}, public[0].EnableGroup)
+	assert.Empty(t, public[0].BillingPluginVariants)
+	assert.Equal(t, "second", public[0].BillingPluginUsageSchemas["private-provider"]["seconds"].Unit)
+	assert.Contains(t, public[0].BillingPluginUsageSchemas, "previous")
+	member := filterPricingByUsableGroups(cached, map[string]string{"default": "Public", "private": "Private"})
+	require.Len(t, member, 1)
+	require.Len(t, member[0].BillingPluginVariants, 1)
+	assert.Equal(t, []string{"private"}, member[0].BillingPluginVariants[0].EnableGroups)
+	assert.NotContains(t, member[0].BillingPluginUsageSchemas, "private-provider")
+	assert.NotContains(t, cached[0].BillingPluginUsageSchemas, "private-provider")
+}

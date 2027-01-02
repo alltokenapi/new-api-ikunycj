@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"maps"
 	"net/http"
 	"strconv"
 
@@ -42,6 +43,8 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 			filtered = append(filtered, item)
 			continue
 		}
+		// Hidden provider units are merged into this response only.
+		item.BillingPluginUsageSchemas = maps.Clone(item.BillingPluginUsageSchemas)
 		item.BillingPluginVariants = nil
 		for _, variant := range variants {
 			if variant.EnableGroups != nil {
