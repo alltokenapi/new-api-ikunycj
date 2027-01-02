@@ -268,7 +268,9 @@ export function buildSubmitRequest(ctx) {
   }
   const action = ctx.action === "remix" ? "remix" : ctx.action;
   if (isArtsMCPBase(ctx.baseUrl)) {
-    const upstream = providerModelMapping(ctx.upstreamModel || ctx.model);
+    // ArtsMCP exposes separate model IDs. Only WanAPI uses nsfw_checker.
+    const mapped = ctx.upstreamModel || ctx.model;
+    const upstream = mapped === "wan3.0" ? "wan3.0-video" : mapped;
     if (action === "remix") {
       headers["Content-Type"] = "application/json";
       return { url: ctx.baseUrl.replace(/\/+$/, "") + "/v1/videos/" + ctx.originTaskId + "/remix", method: "POST", headers, body: requestValues(req, upstream), action };

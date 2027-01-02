@@ -134,6 +134,23 @@ func TestSoraArtsMCPVideoProtocol(t *testing.T) {
 	assert.Equal(t, "wan3.0-video", got["body"].(map[string]any)["model"])
 	assert.NotContains(t, got["body"].(map[string]any), "callback_url")
 
+	for _, name := range []string{"wan3.0-video-nsfw", "wan3.0-video-prime-nsfw"} {
+		request, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+			"baseUrl": "https://ai.artsmcp.com", "model": name, "upstreamModel": name,
+			"requestBody": map[string]any{"prompt": "a cat"},
+		})
+		require.NoError(t, err)
+		raw, err := common.Marshal(request)
+		require.NoError(t, err)
+		var output struct {
+			Body struct {
+				Model string `json:"model"`
+			} `json:"body"`
+		}
+		require.NoError(t, common.Unmarshal(raw, &output))
+		assert.Equal(t, name, output.Body.Model)
+	}
+
 	for _, tc := range []struct {
 		name    string
 		body    map[string]any

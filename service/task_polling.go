@@ -839,6 +839,18 @@ func settleTaskBillingOnComplete(ctx context.Context, adaptor TaskPollingAdaptor
 		RecalculateTaskQuota(ctx, task, result.ActualQuotaAfterGroup, common.NewMessage("Settled by the task usage expression"), result.Clamp)
 		return true
 	}
+	// Use the submission snapshot even if a deployment or a price change
+	// occurred before polling. Missing usage keeps the original reservation.
+	if bc := task.PrivateData.BillingContext; bc != nil && (bc.VideoSecondUSD > 0 || bc.VideoTokenUSDPerMillion > 0) {
+		if task.Status != model.TaskStatusSuccess {
+			return false
+		}
+		if usd, ok := completedVideoUSD(task.Data, bc.VideoRates); ok {
+			quota, clamp := common.QuotaRoundChecked(usd * common.QuotaPerUnit * bc.GroupRatio)
+			RecalculateTaskQuota(ctx, task, quota, common.NewMessage("Settled by reported video usage"), clamp)
+		}
+		return true
+	}
 	// 按次计费的成功任务保持预扣；失败任务由调用方全额退款。
 	if bc := task.PrivateData.BillingContext; bc != nil && bc.PerCallBilling {
 		logger.LogInfo(ctx, common.LogText("task %s is billed per request, skipping difference settlement", task.TaskID))
@@ -974,4 +986,44 @@ func failTasksFromPoll(ctx context.Context, adaptor TaskPollingAdaptor, tasks []
 		}
 	}
 	return firstErr
+}
+
+func wanCompletedVideoSeconds(data []byte, measuredInput float64) (float64, bool) {
+	var result struct {
+		Usage struct {
+			Output *float64 `json:"output_video_duration"`
+			Input  *float64 `json:"input_video_duration"`
+		} `json:"usage"`
+	}
+	if common.Unmarshal(data, &result) != nil || result.Usage.Output == nil {
+		return 0, false
+	}
+	output := *result.Usage.Output
+	input := measuredInput
+	if reported := result.Usage.Input; reported != nil && *reported > 0 && measuredInput > 0 {
+		input = *reported
+	}
+	if output <= 0 || output > 30 || input < 0 || input > 15 || output+input > 30.1 {
+		return 0, false
+	}
+	return output + input, true
+}
+
+func completedVideoUSD(data []byte, rates relaycommon.VideoRates) (float64, bool) {
+	if rates.VideoTokenUSDPerMillion > 0 {
+		var result struct {
+			Usage struct {
+				CompletionTokens int `json:"completion_tokens"`
+			} `json:"usage"`
+		}
+		if common.Unmarshal(data, &result) != nil || result.Usage.CompletionTokens <= 0 || result.Usage.CompletionTokens > 20_000_000 {
+			return 0, false
+		}
+		return float64(result.Usage.CompletionTokens) / 1_000_000 * rates.VideoTokenUSDPerMillion, true
+	}
+	if rates.VideoSecondUSD > 0 {
+		seconds, ok := wanCompletedVideoSeconds(data, rates.ReferenceVideoSeconds)
+		return seconds * rates.VideoSecondUSD, ok
+	}
+	return 0, false
 }

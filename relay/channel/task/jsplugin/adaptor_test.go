@@ -3028,3 +3028,100 @@ export function buildContentRequest(ctx) {
 		})
 	}
 }
+
+func TestProviderVideoPriceMatchesSubmittedMedia(t *testing.T) {
+	source, err := plugins.Source("sora")
+	require.NoError(t, err)
+	plugin, err := pluginruntime.NewRegistry().RegisterFactory(source, pluginruntime.Options{Key: "sora"})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		model, res  string
+		base, price float64
+	}{
+		{"wan3.0", "480p", 0.05, 0.05},
+		{"wan3.0-video-nsfw", "720p", 0.05, 0.10},
+		{"wan3.0", "1080p", 0.05, 0.20},
+		{"wan3.0-video-prime", "480p", 0.068, 0.068},
+		{"wan3.0-video-prime-nsfw", "720p", 0.068, 0.14},
+		{"wan3.0-video-prime", "1080p", 0.068, 0.28},
+	} {
+		for _, base := range []string{"https://ai.artsmcp.com", "https://api.wanapi.app"} {
+			t.Run(tc.model+"/"+tc.res+"/"+base, func(t *testing.T) {
+				mapped := "wan3.0-video"
+				if strings.Contains(tc.model, "prime") {
+					mapped += "-prime"
+				}
+				if strings.Contains(base, "artsmcp") && strings.HasSuffix(tc.model, "-nsfw") {
+					mapped = tc.model
+				}
+				info := &relaycommon.RelayInfo{OriginModelName: tc.model, TaskRelayInfo: &relaycommon.TaskRelayInfo{}, ChannelMeta: &relaycommon.ChannelMeta{ChannelBaseUrl: base, ChannelType: constant.ChannelTypeSora, UpstreamModelName: mapped}}
+				info.PriceData.UsePrice = true
+				info.PriceData.ModelPrice = tc.base
+				a := New(plugin)
+				a.Init(info)
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest("POST", "/v1/videos", nil)
+				c.Set("task_request", map[string]any{"prompt": "forest", "model": tc.model, "seconds": "5", "resolution": tc.res, "input_reference": "https://example.test/a.jpg", "audio": false, "callback_url": "https://example.test/callback"})
+				require.Nil(t, a.ValidateRequestAndSetAction(c, info))
+				ratios, err := a.EstimateBillingValidated(c, info)
+				require.NoError(t, err)
+				assert.InDelta(t, 5*tc.price, tc.base*ratios["seconds"]*ratios["resolution"], 1e-9)
+				assert.InDelta(t, tc.price, info.VideoSecondUSD, 1e-9)
+				reader, err := a.BuildRequestBody(c, info)
+				require.NoError(t, err)
+				var body map[string]any
+				require.NoError(t, common.DecodeJson(reader, &body))
+				assert.Equal(t, tc.res, body["resolution"])
+				assert.Equal(t, 5.0, body["duration"])
+				assert.NotContains(t, body, "callback_url")
+				if strings.Contains(base, "artsmcp") {
+					assert.Equal(t, mapped, body["model"])
+					assert.Equal(t, false, body["generate_audio"])
+					assert.Contains(t, body, "images")
+				} else {
+					assert.Equal(t, false, body["audio"])
+					assert.Equal(t, "https://example.test/a.jpg", body["first_frame"])
+				}
+			})
+		}
+	}
+}
+
+func TestVideoReferenceDurationAndLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name, extra string
+		invalid     bool
+	}{
+		{"wan3.0", `"resolution":"720p","reference_videos":["https://example.test/ref.mp4"]`, false},
+		{artsSeedance25, `"resolution":"1080p","reference_videos":["https://example.test/ref.mp4"]`, false},
+		{"wan3.0", `"duration":28,"videos":["https://example.test/ref.mp4"]`, true},
+		{"wan3.0", `"resolution":"4k"`, true},
+		{"wan3.0", `"duration":1.25`, true},
+		{"wan3.0", `"duration":3,"seconds":"30"`, true},
+		{"wan3.0", `"metadata":{"duration":300}`, true},
+		{artsSeedance25, `"duration":-1`, true},
+		{artsSeedance25, `"resolution":"1080p","draft":true`, true},
+		{artsSeedance25, `"image":"https://example.test/a.jpg","reference_videos":["https://example.test/ref.mp4"]`, true},
+	} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest("POST", "/v1/videos", strings.NewReader(`{"prompt":"forest",`+tc.extra+`}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		info := &relaycommon.RelayInfo{OriginModelName: tc.name, TaskRelayInfo: &relaycommon.TaskRelayInfo{}, ChannelMeta: &relaycommon.ChannelMeta{ChannelBaseUrl: "https://ai.artsmcp.com"}}
+		media, err := prepareVideoSubmission(c, info, func(context.Context, string) (float64, error) { return 4.25, nil })
+		if tc.invalid {
+			require.Error(t, err, tc.extra)
+			continue
+		}
+		require.NoError(t, err)
+		info.PriceData.ModelPrice = seedance720pBase
+		ratios := media.estimate(info)
+		assert.Contains(t, media.body, "videos")
+		if tc.name == artsSeedance25 {
+			assert.InDelta(t, 7.0, info.VideoTokenUSDPerMillion, 1e-9)
+			assert.InDelta(t, 2.843/5*9.25*7/11.70, ratios["video_estimate"]*seedance720pBase, 1e-9)
+		} else {
+			assert.Equal(t, 9.25, ratios["seconds"])
+			assert.Equal(t, 4.25, info.ReferenceVideoSeconds)
+		}
+	}
+}
