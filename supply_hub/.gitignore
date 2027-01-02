@@ -1,0 +1,9 @@
+backend/supply-hub
+web/node_modules/
+web/dist/
+backend/data/
+*.db
+.env
+.env.*
+*.tsbuildinfo
+.DS_Store
