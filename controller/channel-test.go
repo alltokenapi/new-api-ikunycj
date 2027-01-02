@@ -133,6 +133,25 @@ func resolveChannelTestModel(channel *model.Channel, requested string) string {
 	return "gpt-4o-mini"
 }
 
+// Native channels can serve both chat and video. Never use a default chat
+// request as a health signal for a model that only accepts video submissions.
+func isAsyncVideoProbe(generation *jsplugin.RoutingGeneration, channel *model.Channel, name string) bool {
+	if channel.Type == constant.ChannelTypeSora {
+		return true
+	}
+	videos, ok := middleware.LookupTaskPluginEndpoint(generation, http.MethodPost, "/v1/videos", name)
+	if !ok {
+		return false
+	}
+	setting := channel.GetSetting()
+	for _, candidate := range videos.Candidates {
+		if model.ChannelServesTaskPlugin(channel.Type, setting, candidate.Plugin) && !candidate.Plugin.Meta.RelaysModel(name) {
+			return true
+		}
+	}
+	return false
+}
+
 func runChannelTest(ctx context.Context, channel *model.Channel, testUserID int, testModel, endpointType string, isStream, manual bool) (outcome testResult) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -164,6 +183,10 @@ func runChannelTest(ctx context.Context, channel *model.Channel, testUserID int,
 	defer func() { outcome.model = testModel }()
 	if channel.Type == constant.ChannelTypeTaskPlugin && !bound {
 		return unsupportedChannelTest(c, "No supported test endpoint is enabled for this model.")
+	}
+
+	if !manual && !bound && isAsyncVideoProbe(generation, channel, testModel) {
+		return unsupportedChannelTest(c, "Channel tests only support synchronous image generation for task endpoints")
 	}
 
 	endpointType = normalizeChannelTestEndpoint(channel, endpointType)

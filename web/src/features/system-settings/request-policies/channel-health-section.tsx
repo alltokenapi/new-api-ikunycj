@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMemo, useRef, useEffect } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as z from 'zod'
@@ -259,9 +259,27 @@ export function ChannelHealthSection({
     baselineRef.current = normalizeDefaults(defaultValues)
   }, [defaultValues])
 
+  const [
+    autoTestEnabled,
+    autoDisableStatusCodes,
+    channelTestMode,
+    recoveryMinutes,
+    autoDisableEnabled,
+    autoEnableEnabled,
+  ] = useWatch({
+    control: form.control,
+    name: [
+      'monitor_setting.auto_test_channel_enabled',
+      'AutomaticDisableStatusCodes',
+      'monitor_setting.channel_test_mode',
+      'monitor_setting.channel_recovery_minutes',
+      'AutomaticDisableChannelEnabled',
+      'AutomaticEnableChannelEnabled',
+    ] as const,
+  })
   const scheduledEnabled = monitor?.enabled_by
     ? monitor.auto_test_channel_enabled
-    : form.watch('monitor_setting.auto_test_channel_enabled')
+    : autoTestEnabled
   const modes = [
     { value: 'scheduled_all', label: t('Actively check all channels') },
     {
@@ -273,11 +291,8 @@ export function ChannelHealthSection({
       label: t('Check channels awaiting recovery only'),
     },
   ]
-  const autoDisableStatusCodes = form.watch('AutomaticDisableStatusCodes')
-  const channelTestMode = form.watch('monitor_setting.channel_test_mode')
   const passiveWithOwnInterval =
-    channelTestMode === 'passive_recovery' &&
-    Number(form.watch('monitor_setting.channel_recovery_minutes')) > 0
+    channelTestMode === 'passive_recovery' && Number(recoveryMinutes) > 0
   let channelTestModeDescription: string
   switch (channelTestMode) {
     case 'auto_ban_only':
@@ -390,7 +405,7 @@ export function ChannelHealthSection({
           </Alert>
         )}
         <p>
-          {form.watch('AutomaticDisableChannelEnabled')
+          {autoDisableEnabled
             ? t(
                 'Channels must also enable Auto Ban before automatic disabling can take effect.'
               )
@@ -398,7 +413,7 @@ export function ChannelHealthSection({
                 'With these settings, automatic disabling is off for all channels.'
               )}
         </p>
-        {form.watch('AutomaticEnableChannelEnabled') && !scheduledEnabled && (
+        {autoEnableEnabled && !scheduledEnabled && (
           <p>
             {t(
               'Scheduled recovery is off. Bulk channel tests can still re-enable automatically disabled channels.'
@@ -407,9 +422,9 @@ export function ChannelHealthSection({
         )}
       </div>
       <Form {...form}>
-        <SettingsForm onSubmit={form.handleSubmit(onSubmit)}>
+        <SettingsForm onSubmit={(event) => form.handleSubmit(onSubmit)(event)}>
           <SettingsPageFormActions
-            onSave={form.handleSubmit(onSubmit)}
+            onSave={() => form.handleSubmit(onSubmit)()}
             isSaving={form.formState.isSubmitting}
           />
 

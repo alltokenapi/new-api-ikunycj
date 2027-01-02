@@ -15,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
+	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
@@ -787,4 +788,39 @@ func TestChannelRecoveryTaskRecordsActualProbe(t *testing.T) {
 	assert.Equal(t, 524, failure.StatusCode)
 	assert.NotContains(t, stored.Result, "private upstream details")
 	assert.NotContains(t, stored.Result, channel.Key)
+}
+
+func TestChannelRecoverySkipsAsyncVideoProviders(t *testing.T) {
+	for _, key := range []string{"alibaba", "sora", "doubao"} {
+		source, err := os.ReadFile("../plugins/tasks/" + key + "/plugin.js")
+		require.NoError(t, err)
+		_, err = jsplugin.DefaultRegistry.Register(string(source), jsplugin.Options{})
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, jsplugin.DefaultRegistry.Unregister(key)) })
+	}
+	var requests atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1) }))
+	defer upstream.Close()
+	for _, tc := range []struct {
+		kind int
+		name string
+	}{
+		{constant.ChannelTypeAli, "wan3.0"},
+		{constant.ChannelTypeAli, "wan3.0-video-prime-nsfw"},
+		{constant.ChannelTypeSora, "wan3.0-video-nsfw"},
+		{constant.ChannelTypeSora, "dreamina-seedance-2-5-260628"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ch := &model.Channel{Id: 1, Type: tc.kind, Status: common.ChannelStatusAutoDisabled, Models: tc.name, BaseURL: &upstream.URL, Key: "local-fixture"}
+			result := runChannelTest(context.Background(), ch, 1, "", "", false, false)
+			require.True(t, result.unsupported)
+			summary := applyChannelHealthCheck(ch, result, 2, false, 1000)
+			require.Zero(t, summary.Tested)
+			require.Zero(t, summary.Enabled)
+			require.Len(t, summary.RecoveryFailures, 1)
+			require.Equal(t, "unsupported", summary.RecoveryFailures[0].Reason)
+			require.Equal(t, tc.name, summary.RecoveryFailures[0].Model)
+		})
+	}
+	require.Zero(t, requests.Load())
 }
